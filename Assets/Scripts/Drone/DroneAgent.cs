@@ -45,20 +45,38 @@ public class DroneAgent : MonoBehaviour, IAgentBody
 
     [SerializeField] private Thruster _leftThruster;
     [SerializeField] private Thruster _rightThruster;
-    
-    private float _timeAlive;
+    [Space]
+    [Tooltip("How long a drone flies for in each generation before it's stopped")]
+    [SerializeField] private float _maxLifetime = 20f;
 
-    
+    private float _timeAlive;
+    private bool _isActive;
+
+    public bool IsActive => _isActive;
+
     public void ResetBody()
     {
         _timeAlive = 0f;
-        
+        _isActive = true;
+
+        _rigidbody.linearVelocity = Vector2.zero;
+        _rigidbody.angularVelocity = 0f;
+
         _leftThruster.Pivot.rotation = Quaternion.identity;
         _rightThruster.Pivot.rotation = Quaternion.identity;
     }
 
     public void UpdateWithTime(float deltaTime)
     {
+        if (_isActive == false)
+            return;
+
+        _timeAlive += deltaTime;
+
+        if (_timeAlive >= _maxLifetime)
+            _isActive = false;
+
+
         // _leftThruster.Pivot.Rotate(Vector3.forward, _testLeftThrusterRotationInput * Time.fixedDeltaTime);
         // _thrusterRightPivot.Rotate(Vector3.forward, _testRightThrusterRotationInput * Time.fixedDeltaTime);
         //

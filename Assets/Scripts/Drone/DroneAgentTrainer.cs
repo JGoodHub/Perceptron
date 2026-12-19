@@ -1,47 +1,29 @@
-using System;
-using System.Collections.Generic;
-using Cysharp.Threading.Tasks;
-using GoodHub.Core.Runtime;
 using UnityEngine;
 
-public class DroneAgentTrainer : SceneSingleton<DroneAgentTrainer>
+public class DroneAgentTrainer : AgentTrainer<DroneAgentTrainer, DroneAgent>
 {
-    [SerializeField] private TrainingParameters _parameters;
+    [Tooltip("A drone prefab, or the drone already in the scene. A scene drone is hidden and used as the template.")]
+    [SerializeField]
+    private DroneAgent _droneAgentPrefab;
+    [SerializeField]
+    private DroneTrainingEnvironment _trainingEnvironment;
 
-    private AgentsPool<DroneAgent> _agentsPool;
-    private int _generationIndex;
-
-    private ITrainingEnvironment _activeTrainingEnvironment;
-
-    private Dictionary<ITrainingEnvironment, List<Vector2>> _fitnessData = new Dictionary<ITrainingEnvironment, List<Vector2>>();
-
-    public event Action OnFitnessDataUpdated;
-
-    public List<Vector2> ActiveEnvironmentFitnessData
+    protected override void OnStart()
     {
-        get
-        {
-            if (_activeTrainingEnvironment == null)
-                return new List<Vector2>();
-
-            if (_fitnessData.TryGetValue(_activeTrainingEnvironment, out List<Vector2> fitnessData))
-                return fitnessData;
-
-            return new List<Vector2>();
-        }
+        // A template drone placed in the scene shouldn't take part in training itself
+        if (_droneAgentPrefab.gameObject.scene.IsValid())
+            _droneAgentPrefab.gameObject.SetActive(false);
     }
 
-    private void Start()
+    protected override ITrainingEnvironment GetTrainingEnvironment() =>
+        _trainingEnvironment != null ? _trainingEnvironment : null;
+
+    protected override DroneAgent CreateAgentBody(AgentEntity<DroneAgent> agentEntity, int agentIndex)
     {
-        _agentsPool = new AgentsPool<DroneAgent>(_parameters);
+        DroneAgent droneAgent = Instantiate(_droneAgentPrefab, transform);
+        droneAgent.gameObject.name = $"{_droneAgentPrefab.name}_{agentIndex}";
+        droneAgent.gameObject.SetActive(true);
 
-        SpawnDroneAgents();
-    }
-
-    private void SpawnDroneAgents() { }
-
-    private async UniTask TrainingTask()
-    {
-        
+        return droneAgent;
     }
 }

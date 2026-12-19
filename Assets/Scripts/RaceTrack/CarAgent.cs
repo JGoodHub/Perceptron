@@ -49,6 +49,8 @@ public class CarAgent : MonoBehaviour, IAgentBody
 
     public AgentState State => _state;
 
+    public bool IsActive => _state == AgentState.Alive;
+
     public CarGraphicsSwapper Graphics => _graphics;
 
     public void InitialiseGraphics(int seed, int depth)

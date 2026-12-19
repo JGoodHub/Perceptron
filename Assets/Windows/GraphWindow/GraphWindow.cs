@@ -16,54 +16,62 @@ public class GraphWindow : Window
     [SerializeField] private Toggle _yieldEveryAgentToggle;
     [SerializeField] private Toggle _onlyShowBestAgentsToggle;
 
+    private IAgentTrainer _trainer;
+
     protected override void OnInitialised()
     {
+        // Works with whichever trainer (car, drone, ...) is running in the scene
+        _trainer = FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None)
+            .Where(behaviour => behaviour.isActiveAndEnabled)
+            .OfType<IAgentTrainer>()
+            .First();
+
         _graph.Initialise("Fitness Graph", "Generation", 20, "Fitness", 20);
 
         _yieldEveryFrameToggle.onValueChanged.AddListener(EveryFrameToggleChanged);
-        _yieldEveryFrameToggle.isOn = CarAgentTrainer.Singleton.YieldEveryFrame;
+        _yieldEveryFrameToggle.isOn = _trainer.YieldEveryFrame;
 
         _yieldEveryAgentToggle.onValueChanged.AddListener(EveryAgentToggleChanged);
-        _yieldEveryAgentToggle.isOn = CarAgentTrainer.Singleton.YieldEveryAgent;
+        _yieldEveryAgentToggle.isOn = _trainer.YieldEveryAgent;
 
         _onlyShowBestAgentsToggle.onValueChanged.AddListener(OnlyShowBestAgentsToggleChanged);
-        _onlyShowBestAgentsToggle.isOn = CarAgentTrainer.Singleton.OnlyShowBestAgents;
+        _onlyShowBestAgentsToggle.isOn = _trainer.OnlyShowBestAgents;
 
         UpdateGraphBodyData();
 
-        CarAgentTrainer.Singleton.OnFitnessDataUpdated += UpdateGraphBodyData;
+        _trainer.OnFitnessDataUpdated += UpdateGraphBodyData;
 
         OnWindowClosed += Cleanup;
     }
 
     private void EveryFrameToggleChanged(bool value)
     {
-        CarAgentTrainer.Singleton.YieldEveryFrame = value;
+        _trainer.YieldEveryFrame = value;
     }
 
     private void EveryAgentToggleChanged(bool value)
     {
-        CarAgentTrainer.Singleton.YieldEveryAgent = value;
+        _trainer.YieldEveryAgent = value;
     }
 
     private void OnlyShowBestAgentsToggleChanged(bool value)
     {
-        CarAgentTrainer.Singleton.OnlyShowBestAgents.Value = value;
+        _trainer.OnlyShowBestAgents.Value = value;
     }
 
     private void UpdateGraphBodyData()
     {
-        List<Vector2> activeEnvironmentFitnessData = CarAgentTrainer.Singleton.ActiveEnvironmentFitnessData;
+        List<Vector2> activeEnvironmentFitnessData = _trainer.ActiveEnvironmentFitnessData;
 
         _generationText.text = $"Generation: {activeEnvironmentFitnessData.Count}";
-        _bestFitnessText.text = $"Best Fitness: {activeEnvironmentFitnessData.Select(item => item.y).Max()}";
-        _nextEnvText.text = $"Next Env: {CarAgentTrainer.Singleton.StagnantGenerationCountdown}";
+        _bestFitnessText.text = $"Best Fitness: {activeEnvironmentFitnessData.Select(item => item.y).DefaultIfEmpty().Max()}";
+        _nextEnvText.text = $"Next Env: {_trainer.StagnantGenerationCountdown}";
 
         _graph.SetBodyData(activeEnvironmentFitnessData);
     }
 
     private void Cleanup(Window closedWindow)
     {
-        CarAgentTrainer.Singleton.OnFitnessDataUpdated -= UpdateGraphBodyData;
+        _trainer.OnFitnessDataUpdated -= UpdateGraphBodyData;
     }
 }

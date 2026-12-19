@@ -1,0 +1,343 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Cysharp.Threading.Tasks;
+using GoodHub.Core.Runtime;
+using GoodHub.Core.Runtime.Observables;
+using NeuralNet;
+using UnityEngine;
+using UnityEngine.Serialization;
+
+#if UNITY_EDITOR
+using UnityEditor;
+#endif
+
+/// <summary>
+/// Shared genetic training loop. Subclasses supply the agent bodies and the environment they train in;
+/// the base class runs the generations, tracks fitness and stagnation, culls and repopulates the pool,
+/// and exports the best perceptron when training finishes.
+/// </summary>
+public abstract class AgentTrainer<TAgentTrainer, TAgentBody> : SceneSingleton<TAgentTrainer>, IAgentTrainer
+    where TAgentTrainer : AgentTrainer<TAgentTrainer, TAgentBody>
+    where TAgentBody : Component, IAgentBody
+{
+    [SerializeField]
+    protected TrainingParameters _parameters;
+    [SerializeField]
+    private ScriptablePerceptron _outputPerceptron;
+    [SerializeField]
+    private int _maxGenerations = 9999;
+    [SerializeField]
+    private int _stagnantGenerationThreshold = 50;
+
+    [Space]
+    [SerializeField, FormerlySerializedAs("YieldEveryFrame")]
+    private bool _yieldEveryFrame;
+    [SerializeField, FormerlySerializedAs("YieldEveryAgent")]
+    private bool _yieldEveryAgent;
+
+    protected AgentsPool<TAgentBody> AgentsPool;
+
+    private int _stagnantGenerationCountdown;
+
+    private ITrainingEnvironment _activeTrainingEnvironment;
+
+    private readonly Dictionary<ITrainingEnvironment, List<Vector2>> _fitnessData =
+        new Dictionary<ITrainingEnvironment, List<Vector2>>();
+
+    private List<AgentEntity<TAgentBody>> _lastGenerationStandings = new List<AgentEntity<TAgentBody>>();
+
+    public event Action OnFitnessDataUpdated;
+
+    public bool YieldEveryFrame
+    {
+        get => _yieldEveryFrame;
+        set => _yieldEveryFrame = value;
+    }
+
+    public bool YieldEveryAgent
+    {
+        get => _yieldEveryAgent;
+        set => _yieldEveryAgent = value;
+    }
+
+    public ObservableBool OnlyShowBestAgents { get; } = ObservableBool.False;
+
+    public int GenerationIndex { get; private set; }
+
+    public int StagnantGenerationCountdown => _stagnantGenerationCountdown;
+
+    public List<Vector2> ActiveEnvironmentFitnessData =>
+        _activeTrainingEnvironment != null ? GetFitnessData(_activeTrainingEnvironment) : new List<Vector2>();
+
+    protected ITrainingEnvironment ActiveTrainingEnvironment => _activeTrainingEnvironment;
+
+    /// <summary>The best performing agent from the last completed generation.</summary>
+    protected TAgentBody CurrentBestAgent { get; private set; }
+
+    private void Start()
+    {
+        AgentsPool = new AgentsPool<TAgentBody>(_parameters);
+
+        _stagnantGenerationCountdown = _stagnantGenerationThreshold;
+
+        OnlyShowBestAgents.OnValueChanged += HandleOnlyShowBestAgentsChanged;
+
+        OnStart();
+
+        ITrainingEnvironment trainingEnvironment = GetTrainingEnvironment();
+
+        if (trainingEnvironment == null)
+        {
+            Debug.LogError($"{name}: no training environment to train in, training won't start");
+            return;
+        }
+
+        SetActiveTrainingEnvironment(trainingEnvironment);
+
+        SpawnAgents();
+
+        TrainingTask().Forget();
+    }
+
+    protected virtual void OnDestroy()
+    {
+        OnlyShowBestAgents.OnValueChanged -= HandleOnlyShowBestAgentsChanged;
+    }
+
+    #region Subclass hooks
+
+    /// <summary>Called on Start, after the agents pool is created and before the agents are spawned.</summary>
+    protected virtual void OnStart() { }
+
+    /// <summary>The environment training starts in.</summary>
+    protected abstract ITrainingEnvironment GetTrainingEnvironment();
+
+    /// <summary>The environment to switch to once training stagnates. Defaults to staying where we are.</summary>
+    protected virtual ITrainingEnvironment GetNextTrainingEnvironment() => _activeTrainingEnvironment;
+
+    /// <summary>Create the body for one agent. The base class assigns it to the entity and resets it.</summary>
+    protected abstract TAgentBody CreateAgentBody(AgentEntity<TAgentBody> agentEntity, int agentIndex);
+
+    /// <summary>Move an agent to the environment's start and reset its state ready for a new generation.</summary>
+    protected virtual void ResetAgent(TAgentBody agentBody, ITrainingEnvironment environment)
+    {
+        Transform startTransform = environment.StartTransform;
+
+        agentBody.transform.SetPositionAndRotation(startTransform.position, startTransform.rotation);
+        agentBody.ResetBody();
+    }
+
+    /// <summary>Called before each generation starts simulating.</summary>
+    protected virtual void OnGenerationStarted() { }
+
+    /// <summary>Called once when an agent stops being active during a generation.</summary>
+    protected virtual void OnAgentCompleted(TAgentBody agentBody) { }
+
+    /// <summary>Show or hide an agent. Defaults to toggling every renderer on the agent.</summary>
+    protected virtual void SetAgentVisible(TAgentBody agentBody, bool visible)
+    {
+        foreach (Renderer agentRenderer in agentBody.GetComponentsInChildren<Renderer>(true))
+        {
+            agentRenderer.enabled = visible;
+        }
+    }
+
+    /// <summary>Step the physics world after the agents have been updated. Physics2D runs in Script mode.</summary>
+    protected virtual void SimulatePhysics(float deltaTime)
+    {
+        Physics2D.SyncTransforms();
+        Physics2D.Simulate(deltaTime);
+    }
+
+    #endregion
+
+    private void SpawnAgents()
+    {
+        int agentIndex = 1;
+
+        foreach (AgentEntity<TAgentBody> agentEntity in AgentsPool.AgentEntities)
+        {
+            TAgentBody agentBody = CreateAgentBody(agentEntity, agentIndex);
+
+            agentEntity.AssignBody(agentBody);
+            ResetAgent(agentBody, _activeTrainingEnvironment);
+
+            agentIndex++;
+        }
+    }
+
+    protected virtual async UniTask TrainingTask()
+    {
+        // Wait a couple frames to make sure everything's setup that needs to be
+        await UniTask.DelayFrame(2, cancellationToken: destroyCancellationToken);
+
+        while (GenerationIndex < _maxGenerations)
+        {
+            await TrainingGeneration();
+
+            await UniTask.DelayFrame(5, cancellationToken: destroyCancellationToken);
+
+            CompleteGeneration();
+        }
+
+        // TRAINING FINISHED - Save the best performing agent to the output perceptron
+        ExportBestAgent();
+    }
+
+    /// <summary>Simulate the current generation until every agent has stopped being active.</summary>
+    protected async UniTask TrainingGeneration()
+    {
+        OnGenerationStarted();
+
+        List<AgentEntity<TAgentBody>> agentEntities = AgentsPool.AgentEntities;
+        HashSet<AgentEntity<TAgentBody>> completedAgents = new HashSet<AgentEntity<TAgentBody>>();
+
+        while (completedAgents.Count < agentEntities.Count)
+        {
+            bool agentCompletedThisFrame = false;
+
+            // Update the perceptrons of all active agents
+            foreach (AgentEntity<TAgentBody> agentEntity in agentEntities)
+            {
+                if (completedAgents.Contains(agentEntity))
+                    continue;
+
+                if (agentEntity.AgentBody.IsActive == false)
+                {
+                    completedAgents.Add(agentEntity);
+                    agentCompletedThisFrame = true;
+
+                    OnAgentCompleted(agentEntity.AgentBody);
+
+                    continue;
+                }
+
+                agentEntity.UpdateBrain();
+
+                agentEntity.AgentBody.UpdateWithTime(Time.fixedDeltaTime);
+            }
+
+            SimulatePhysics(Time.fixedDeltaTime);
+
+            if (_yieldEveryFrame || (_yieldEveryAgent && agentCompletedThisFrame))
+                await UniTask.DelayFrame(1, PlayerLoopTiming.FixedUpdate, destroyCancellationToken);
+        }
+    }
+
+    /// <summary>Record the generation's fitness, check for stagnation, then cull, repopulate and reset the agents.</summary>
+    private void CompleteGeneration()
+    {
+        ITrainingEnvironment trainingEnvironment = _activeTrainingEnvironment;
+        List<Vector2> fitnessData = GetFitnessData(trainingEnvironment);
+
+        _lastGenerationStandings = AgentsPool.AgentEntities.OrderByDescending(agent => agent.Fitness).ToList();
+
+        AgentEntity<TAgentBody> bestAgentEntity = _lastGenerationStandings[0];
+        float maxFitness = bestAgentEntity.Fitness;
+        CurrentBestAgent = bestAgentEntity.AgentBody;
+
+        // Check if the simulation has stagnated
+        if (maxFitness <= fitnessData[^1].y)
+            _stagnantGenerationCountdown--;
+        else
+            _stagnantGenerationCountdown = _stagnantGenerationThreshold;
+
+        bool stagnated = _stagnantGenerationCountdown <= 0;
+
+        GenerationIndex++;
+
+        ITrainingEnvironment nextTrainingEnvironment = trainingEnvironment;
+
+        if (stagnated)
+        {
+            nextTrainingEnvironment = GetNextTrainingEnvironment();
+            _stagnantGenerationCountdown = _stagnantGenerationThreshold;
+        }
+
+        // Log the best fitness for this training environment
+        fitnessData.Add(new Vector2(fitnessData.Count, maxFitness));
+        OnFitnessDataUpdated?.Invoke();
+
+        // Cull and repopulate
+        AgentsPool.ApplySurvivalCurve();
+        AgentsPool.Repopulate(GenerationIndex);
+
+        SetActiveTrainingEnvironment(nextTrainingEnvironment);
+
+        foreach (AgentEntity<TAgentBody> agentEntity in AgentsPool.AgentEntities)
+        {
+            ResetAgent(agentEntity.AgentBody, _activeTrainingEnvironment);
+        }
+
+        UpdateAgentsVisibility();
+    }
+
+    private void ExportBestAgent()
+    {
+        if (_lastGenerationStandings.Count == 0)
+            return;
+
+        if (_outputPerceptron == null)
+        {
+            Debug.LogWarning($"{name}: training finished but no output perceptron is assigned, the best agent was not saved");
+            return;
+        }
+
+        AgentEntity<TAgentBody> bestPerformingAgent = _lastGenerationStandings[0];
+
+        _outputPerceptron.SerialPerceptron = bestPerformingAgent.Perceptron.ExportPerceptron();
+
+#if UNITY_EDITOR
+        EditorUtility.SetDirty(_outputPerceptron);
+#endif
+    }
+
+    private void SetActiveTrainingEnvironment(ITrainingEnvironment trainingEnvironment)
+    {
+        _activeTrainingEnvironment = trainingEnvironment;
+
+        // Make sure the environment has a fitness history to plot from the first generation
+        GetFitnessData(trainingEnvironment);
+    }
+
+    private List<Vector2> GetFitnessData(ITrainingEnvironment trainingEnvironment)
+    {
+        if (_fitnessData.TryGetValue(trainingEnvironment, out List<Vector2> fitnessData) == false)
+        {
+            fitnessData = new List<Vector2> { Vector2.zero };
+            _fitnessData.Add(trainingEnvironment, fitnessData);
+        }
+
+        return fitnessData;
+    }
+
+    private void HandleOnlyShowBestAgentsChanged(bool previousValue, bool onlyShowBestAgents)
+    {
+        UpdateAgentsVisibility();
+    }
+
+    private void UpdateAgentsVisibility()
+    {
+        if (AgentsPool == null)
+            return;
+
+        if (OnlyShowBestAgents)
+        {
+            HashSet<AgentEntity<TAgentBody>> bestAgents = _lastGenerationStandings
+                .Take(Mathf.Clamp(_parameters.PopulationCount / 10, 1, 10)).ToHashSet();
+
+            foreach (AgentEntity<TAgentBody> agentEntity in AgentsPool.AgentEntities)
+            {
+                SetAgentVisible(agentEntity.AgentBody, bestAgents.Contains(agentEntity));
+            }
+        }
+        else
+        {
+            foreach (AgentEntity<TAgentBody> agentEntity in AgentsPool.AgentEntities)
+            {
+                SetAgentVisible(agentEntity.AgentBody, true);
+            }
+        }
+    }
+}

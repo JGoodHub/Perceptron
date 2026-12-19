@@ -32,8 +32,8 @@ public class ConnectionElement : MonoBehaviour
 
         Vector2 offset = ((RectTransform) transform).rect.size / 2f;
 
-        _lineRenderer.SetPositions(new[] {sourceAnchoredPosition + offset, targetAnchoredPosition + offset});
-        _lineRenderer.Thickness = _weight * _weightThicknessScaler;
-        _lineRenderer.color = _weight >= 0f ? _positiveColour : _negativeColour;
+        // _lineRenderer.SetPositions(new[] {sourceAnchoredPosition + offset, targetAnchoredPosition + offset});
+        // _lineRenderer.Thickness = _weight * _weightThicknessScaler;
+        // _lineRenderer.color = _weight >= 0f ? _positiveColour : _negativeColour;
     }
 }

@@ -100,7 +100,7 @@ MonoBehaviour:
   - Angle: 22
     MaxDistance: 6
   - Angle: 46
-    MaxDistance: 2
+    MaxDistance: 4
   - Angle: 80
     MaxDistance: 2
   _acceleration: 1.75

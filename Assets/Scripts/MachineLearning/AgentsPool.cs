@@ -52,12 +52,18 @@ public class AgentsPool<TAgentBody> where TAgentBody : IAgentBody
         }
     }
 
-    public void Repopulate(int generationIndex)
+    /// <param name="generationIndex">Picks the mutation chances and strengths from the generation schedule.</param>
+    /// <param name="stagnation">How long training has gone without a new best fitness, from 0 (it just improved)
+    /// to 1 (about to give up on the environment). Scales mutation up by the stagnation multiplier.</param>
+    public void Repopulate(int generationIndex, float stagnation = 0f)
     {
         List<AgentEntity<TAgentBody>> survivingEntities = _agentEntities.Where(entity => entity.Perceptron != null)
             .OrderByDescending(tracker => tracker.Fitness).ToList();
         List<AgentEntity<TAgentBody>>
             emptyEntities = _agentEntities.Where(entity => entity.Perceptron == null).ToList();
+
+        stagnation = Math.Clamp(stagnation, 0f, 1f);
+        float mutationScale = 1f + (_parameters.StagnationMutationMultiplier - 1f) * stagnation;
 
         for (int i = 0; i < emptyEntities.Count; i += 2)
         {
@@ -76,8 +82,8 @@ public class AgentsPool<TAgentBody> where TAgentBody : IAgentBody
 
             if (_random.NextFloat() <= _parameters.OffsetMutationParams.GlobalMutationChance)
             {
-                float probability = _parameters.OffsetMutationParams.GetProbability(generationIndex);
-                float strength = _parameters.OffsetMutationParams.GetStrength(generationIndex);
+                float probability = Math.Min(1f, _parameters.OffsetMutationParams.GetProbability(generationIndex) * mutationScale);
+                float strength = _parameters.OffsetMutationParams.GetStrength(generationIndex) * mutationScale;
 
                 ApplyOffsetMutation(genomeOne, probability, strength);
                 ApplyOffsetMutation(genomeTwo, probability, strength);
@@ -85,7 +91,8 @@ public class AgentsPool<TAgentBody> where TAgentBody : IAgentBody
 
             if (_random.NextFloat() <= _parameters.ResetMutationParams.GlobalMutationChance)
             {
-                float probability = _parameters.ResetMutationParams.GetProbability(generationIndex);
+                // The strength here is the range new values are drawn from, so only the chance is scaled
+                float probability = Math.Min(1f, _parameters.ResetMutationParams.GetProbability(generationIndex) * mutationScale);
                 float strength = _parameters.ResetMutationParams.GetStrength(generationIndex);
 
                 ApplyResetMutation(genomeOne, probability, strength);
@@ -104,25 +111,39 @@ public class AgentsPool<TAgentBody> where TAgentBody : IAgentBody
         }
     }
 
+    /// <summary>
+    /// Tournament selection: draw a few agents from the pool at random and return the fittest. Only the order of
+    /// the fitness values matters, so a small lead (a slightly quicker lap) wins as reliably as a large one.
+    /// </summary>
+    /// <param name="filter">An agent that can't be picked, such as the other parent, unless it's the only one.</param>
     public AgentEntity<TAgentBody> SelectParent(List<AgentEntity<TAgentBody>> sourcePool,
         AgentEntity<TAgentBody> filter = null)
     {
-        float fitnessSum = sourcePool.Sum(entity => entity.Fitness);
+        int filterIndex = filter != null && sourcePool.Count > 1 ? sourcePool.IndexOf(filter) : -1;
+        int candidateCount = filterIndex >= 0 ? sourcePool.Count - 1 : sourcePool.Count;
 
-        float parentFitnessValue = _random.NextFloat(0, fitnessSum);
-        float runningTotal = 0;
+        AgentEntity<TAgentBody> winner = null;
+        float winnerFitness = float.MinValue;
 
-        foreach (AgentEntity<TAgentBody> entity in sourcePool)
+        for (int i = 0; i < Math.Max(1, _parameters.TournamentSize); i++)
         {
-            if (runningTotal + entity.Fitness >= parentFitnessValue && entity != filter)
-            {
-                return entity;
-            }
+            // Draw from every index except the filtered one
+            int index = _random.Next(candidateCount);
 
-            runningTotal += entity.Fitness;
+            if (filterIndex >= 0 && index >= filterIndex)
+                index++;
+
+            AgentEntity<TAgentBody> contender = sourcePool[index];
+            float contenderFitness = contender.Fitness;
+
+            if (winner == null || contenderFitness > winnerFitness)
+            {
+                winner = contender;
+                winnerFitness = contenderFitness;
+            }
         }
 
-        return sourcePool.Last();
+        return winner;
     }
 
     private void CrossoverGenomes(SerialPerceptron genomeOne, SerialPerceptron genomeTwo)

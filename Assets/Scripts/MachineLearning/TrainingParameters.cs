@@ -60,6 +60,9 @@ public class TrainingParameters
     [SerializeField] private int _populationCount = 150;
     [SerializeField] private AnimationCurve _survivalChanceCurve;
 
+    [Tooltip("How many survivors are drawn at random for each parent slot; the fittest of them becomes the parent. Only the order of the fitness values matters, and a bigger tournament favours the best agents more")]
+    [SerializeField] private int _tournamentSize = 3;
+
     [Tooltip("Determines the percentage chance that a given weight or bias (gene) will be swapped when producing off spring from two parent genomes")]
     [SerializeField] private float _crossoverRate = 0.6f;
 
@@ -68,6 +71,9 @@ public class TrainingParameters
 
     [Tooltip("Determines the percentage chance that a given weight or bias (gene) will be replaced by a new random value")]
     [SerializeField] private GenerationBasedMutationParameter _resetMutationParams = new GenerationBasedMutationParameter();
+
+    [Tooltip("The longer training goes without a new best fitness, the closer the mutation chances and the offset mutation strength are scaled to this multiple, to help it out of a rut. 1 turns it off")]
+    [SerializeField] private float _stagnationMutationMultiplier = 2f;
 
     public int Seed => _seed;
 
@@ -79,9 +85,13 @@ public class TrainingParameters
 
     public AnimationCurve SurvivalChanceCurve => _survivalChanceCurve;
 
+    public int TournamentSize => _tournamentSize;
+
     public float CrossoverRate => _crossoverRate;
 
     public GenerationBasedMutationParameter OffsetMutationParams => _offsetMutationParams;
 
     public GenerationBasedMutationParameter ResetMutationParams => _resetMutationParams;
+
+    public float StagnationMutationMultiplier => _stagnationMutationMultiplier;
 }

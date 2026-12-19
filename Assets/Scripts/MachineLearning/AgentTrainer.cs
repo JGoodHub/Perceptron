@@ -259,9 +259,13 @@ public abstract class AgentTrainer<TAgentTrainer, TAgentBody> : SceneSingleton<T
         fitnessData.Add(new Vector2(fitnessData.Count, maxFitness));
         OnFitnessDataUpdated?.Invoke();
 
-        // Cull and repopulate
+        // Cull and repopulate, mutating more the longer training has gone without a new best
+        float stagnation = _stagnantGenerationThreshold > 0
+            ? 1f - _stagnantGenerationCountdown / (float)_stagnantGenerationThreshold
+            : 0f;
+
         AgentsPool.ApplySurvivalCurve();
-        AgentsPool.Repopulate(GenerationIndex);
+        AgentsPool.Repopulate(GenerationIndex, stagnation);
 
         SetActiveTrainingEnvironment(nextTrainingEnvironment);
 

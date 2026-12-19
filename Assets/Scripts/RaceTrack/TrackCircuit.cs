@@ -1,8 +1,5 @@
-using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
-using GoodHub.Core.Runtime.Curves;
 using UnityEngine;
 
 public class TrackCircuit : MonoBehaviour, ITrainingEnvironment
@@ -10,15 +7,22 @@ public class TrackCircuit : MonoBehaviour, ITrainingEnvironment
     [SerializeField] private Transform _startTransform;
     [SerializeField] private List<TrackTile> _trackTiles;
 
-    private PointsCurve _trackPath;
+    // The track's centre line, through the tiles in order, and the distance along it to each point
+    private Vector2[] _pathPoints;
+    private float[] _pathDistances;
 
     public Transform StartTransform => _startTransform;
 
+    /// <summary>World length of the track's centre line, from the first tile to the last.</summary>
+    public float Length => _pathDistances.Length > 0 ? _pathDistances[^1] : 0f;
+
     private void Awake()
     {
-        Vector3[] controlPoints = _trackTiles.Select(tile => tile.transform.position).ToArray();
+        _pathPoints = _trackTiles.Select(tile => (Vector2)tile.transform.position).ToArray();
+        _pathDistances = new float[_pathPoints.Length];
 
-        _trackPath = new PointsCurve(controlPoints, Vector3.back);
+        for (int i = 1; i < _pathPoints.Length; i++)
+            _pathDistances[i] = _pathDistances[i - 1] + Vector2.Distance(_pathPoints[i - 1], _pathPoints[i]);
     }
 
     public bool IsAlignedToTrack(Transform target)
@@ -39,9 +43,48 @@ public class TrackCircuit : MonoBehaviour, ITrainingEnvironment
         return -1;
     }
 
-    public float GetNormalisedDistanceAlongTrack(Transform target)
+    /// <summary>
+    /// How far along the track a position is, from 0 at the first tile to 1 at the last. Only the segment the car
+    /// was last on and the ones either side of it are searched, so progress follows the track in order and can't
+    /// jump to a later stretch that passes close by on the other side of a wall.
+    /// </summary>
+    /// <param name="segmentIndex">The segment the car was on, starting at 0; updated to the one it's on now.</param>
+    public float GetNormalisedDistanceAlongTrack(Vector2 position, ref int segmentIndex)
     {
-        return Mathf.Clamp01(_trackPath.GetDistanceAlongCurve(target.position) / _trackPath.WorldLength());
+        int lastSegment = _pathPoints.Length - 2;
+
+        if (lastSegment < 0 || Length <= 0f)
+            return 0f;
+
+        int firstSearched = Mathf.Clamp(segmentIndex - 1, 0, lastSegment);
+        int lastSearched = Mathf.Clamp(segmentIndex + 1, 0, lastSegment);
+
+        float closestSqrDistance = float.MaxValue;
+        float closestDistanceAlong = 0f;
+        int closestSegment = segmentIndex;
+
+        for (int i = firstSearched; i <= lastSearched; i++)
+        {
+            Vector2 segmentStart = _pathPoints[i];
+            Vector2 segment = _pathPoints[i + 1] - segmentStart;
+
+            float t = segment.sqrMagnitude > 0f
+                ? Mathf.Clamp01(Vector2.Dot(position - segmentStart, segment) / segment.sqrMagnitude)
+                : 0f;
+
+            float sqrDistance = (segmentStart + segment * t - position).sqrMagnitude;
+
+            if (sqrDistance < closestSqrDistance)
+            {
+                closestSqrDistance = sqrDistance;
+                closestDistanceAlong = _pathDistances[i] + segment.magnitude * t;
+                closestSegment = i;
+            }
+        }
+
+        segmentIndex = closestSegment;
+
+        return Mathf.Clamp01(closestDistanceAlong / Length);
     }
 
     public List<Vector3> GetTrackPath()

@@ -32,6 +32,11 @@ public class CarAgent : MonoBehaviour, IAgentBody
     [Space]
     [SerializeField] private CarGraphicsSwapper _graphics;
     [SerializeField] private bool _playerControlled;
+    [Space]
+    [Tooltip("Seconds a car can drive without getting any further along the track before it's timed out")]
+    [SerializeField] private float _stallTimeout = 3f;
+    [Tooltip("Fitness bonus, in percent of the track, for a car that didn't finish but drove at full pace. It ranks the quicker of two cars that got about as far higher; keep it small or it rewards driving flat out into the first corner")]
+    [SerializeField] private float _paceBonus = 1f;
 
     private float _throttleInput;
     private float _brakingInput;
@@ -42,14 +47,24 @@ public class CarAgent : MonoBehaviour, IAgentBody
 
     private AgentState _state;
     private float _timeAlive;
-    private float _trackProgress;
+    private float _timeLimit = float.PositiveInfinity;
     private float _toSlowCountdown = 2f;
+
+    // The track this run is on, where along it (0 to 1) the car started, and the furthest it has got and when
+    private TrackCircuit _track;
+    private int _trackSegment;
+    private float _startProgress;
+    private float _trackProgress;
+    private float _timeAtBestProgress;
 
     private bool _isBestAgent;
 
     public AgentState State => _state;
 
     public bool IsActive => _state == AgentState.Alive;
+
+    /// <summary>Seconds driven this run; the lap time once the car has finished.</summary>
+    public float TimeAlive => _timeAlive;
 
     public CarGraphicsSwapper Graphics => _graphics;
 
@@ -61,8 +76,15 @@ public class CarAgent : MonoBehaviour, IAgentBody
 
     public void ResetBody()
     {
-        _trackProgress = 0f;
+        // Called once the car is on the start line, so this measures where along the track the start is
+        _track = TrackManager.Singleton.CurrentTrack;
+        _trackSegment = 0;
+        _startProgress = _track.GetNormalisedDistanceAlongTrack(transform.position, ref _trackSegment);
+        _trackProgress = _startProgress;
+        _timeAtBestProgress = 0f;
+
         _timeAlive = 0f;
+        _timeLimit = float.PositiveInfinity;
 
         _state = AgentState.Alive;
 
@@ -75,6 +97,12 @@ public class CarAgent : MonoBehaviour, IAgentBody
         _toSlowCountdown = 2f;
 
         _graphics.ResetPositionHistory();
+    }
+
+    /// <summary>Time the car out once it has driven this many seconds. ResetBody clears the limit.</summary>
+    public void SetTimeLimit(float seconds)
+    {
+        _timeLimit = seconds;
     }
 
     public void SetControls(float steering, float throttle, float braking)
@@ -112,8 +140,6 @@ public class CarAgent : MonoBehaviour, IAgentBody
         if (_state != AgentState.Alive)
             return;
 
-        TrackCircuit currentTrack = TrackManager.Singleton.CurrentTrack;
-
         _currentSpeed += (_acceleration * _throttleInput * deltaTime);
         _currentSpeed -= (_deceleration * _brakingInput * deltaTime);
         _currentSpeed -= (_resistance * deltaTime);
@@ -127,7 +153,14 @@ public class CarAgent : MonoBehaviour, IAgentBody
         transform.position += translationVector;
 
         _timeAlive += deltaTime;
-        _trackProgress = Mathf.Max(_trackProgress, currentTrack.GetNormalisedDistanceAlongTrack(transform) * 100);
+
+        float progress = _track.GetNormalisedDistanceAlongTrack(transform.position, ref _trackSegment);
+
+        if (progress > _trackProgress)
+        {
+            _trackProgress = progress;
+            _timeAtBestProgress = _timeAlive;
+        }
 
         if (_playerControlled == false)
         {
@@ -145,7 +178,13 @@ public class CarAgent : MonoBehaviour, IAgentBody
                 _state = AgentState.Timeout;
             }
 
-            if (currentTrack.IsAlignedToTrack(transform) == false)
+            // Driving around without getting any further, or too slow to matter this generation
+            if (_timeAlive - _timeAtBestProgress > _stallTimeout || _timeAlive >= _timeLimit)
+            {
+                _state = AgentState.Timeout;
+            }
+
+            if (_track.IsAlignedToTrack(transform) == false)
             {
                 _state = AgentState.Misaligned;
             }
@@ -225,13 +264,30 @@ public class CarAgent : MonoBehaviour, IAgentBody
         _brakingInput = Mathf.Clamp(outputs[1], -1f, 0f) * -1f; //  clamped -1 to 0 and inverted
     }
 
+    /// <summary>
+    /// A car that didn't finish scores how far it got, 0 to 100 percent of the track, plus up to
+    /// <see cref="_paceBonus"/> for getting there quickly. A finisher scores 200 plus about 100 times the track's
+    /// ideal lap time over its own, so every finisher outranks every car that didn't, and a quicker lap always
+    /// ranks higher.
+    /// </summary>
     public float GetFitness()
     {
+        if (_track == null)
+            return 0f;
+
+        // The whole centre line at top speed
+        float idealLapTime = _track.Length / _maxSpeed;
+
         if (_state == AgentState.Finished)
         {
-            return 100 + (100 - _timeAlive);
+            return 200f + 100f * idealLapTime / _timeAlive;
         }
 
-        return _trackProgress;
+        // Average speed along the track from the start to the furthest point reached, as a fraction of top speed
+        float pace = _timeAtBestProgress > 0f
+            ? Mathf.Clamp01((_trackProgress - _startProgress) * idealLapTime / _timeAtBestProgress)
+            : 0f;
+
+        return 100f * _trackProgress + _paceBonus * pace;
     }
 }

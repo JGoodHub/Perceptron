@@ -464,9 +464,7 @@ public abstract class AgentTrainer<TAgentTrainer, TAgentBody> : SceneSingleton<T
         return fitnessData;
     }
 
-    /// <summary>What a course is called in the fitness history: its object's name, such as TrackOne.</summary>
-    private static string CourseName(ITrainingEnvironment trainingEnvironment) =>
-        trainingEnvironment is UnityEngine.Object unityObject ? unityObject.name : trainingEnvironment.GetType().Name;
+    private static string CourseName(ITrainingEnvironment trainingEnvironment) => trainingEnvironment.CourseName;
 
     private void HandleOnlyShowBestAgentsChanged(bool previousValue, bool onlyShowBestAgents)
     {

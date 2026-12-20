@@ -14,7 +14,7 @@ public class CarAgentTrainer : AgentTrainer<CarAgentTrainer, CarAgent>
 
     protected override ITrainingEnvironment GetNextTrainingEnvironment()
     {
-        TrackManager.Singleton.IncrementTrack();
+        TrackManager.Singleton.GenerateNextTrack();
 
         return TrackManager.Singleton.CurrentTrack;
     }
@@ -31,8 +31,8 @@ public class CarAgentTrainer : AgentTrainer<CarAgentTrainer, CarAgent>
 
     protected override void OnGenerationStarted()
     {
-        // A lap time only counts on the track it was set on; after switching, this population hasn't driven it yet
-        float timeLimit = _lapTimeLimit.GetTimeLimit(ActiveTrainingEnvironment, _lapTimeLimitFactor);
+        // A lap time only counts on the track it was set on; after a new track, this population hasn't driven it yet
+        float timeLimit = _lapTimeLimit.GetTimeLimit(TrackManager.Singleton.CurrentTrack.Version, _lapTimeLimitFactor);
 
         foreach (AgentEntity<CarAgent> agentEntity in AgentsPool.AgentEntities)
         {

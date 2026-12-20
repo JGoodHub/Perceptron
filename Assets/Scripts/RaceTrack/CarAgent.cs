@@ -184,7 +184,7 @@ public class CarAgent : MonoBehaviour, IAgentBody
                 _state = AgentState.Timeout;
             }
 
-            if (_track.IsAlignedToTrack(transform) == false)
+            if (_track.IsAlignedToTrack(transform, _trackSegment) == false)
             {
                 _state = AgentState.Misaligned;
             }

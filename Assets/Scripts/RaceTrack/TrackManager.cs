@@ -1,37 +1,16 @@
-using System;
-using System.Collections;
-using System.Collections.Generic;
-using System.Linq;
 using GoodHub.Core.Runtime;
 using UnityEngine;
 
+/// <summary>The track the cars train on, and a new random one each time training moves on.</summary>
 public class TrackManager : SceneSingleton<TrackManager>
 {
-    [SerializeField] private List<TrackCircuit> _tracks;
+    [SerializeField] private TrackCircuit _track;
 
-    private int _currentTrackIndex = 0;
-    private TrackCircuit _currentTrack;
+    public TrackCircuit CurrentTrack => _track;
 
-    public TrackCircuit CurrentTrack => _currentTrack;
-
-    private void Awake()
+    /// <summary>Replace the current track with a new random one.</summary>
+    public void GenerateNextTrack()
     {
-        _currentTrack = _tracks[_currentTrackIndex];
-
-        foreach (TrackCircuit trackCircuit in _tracks)
-        {
-            trackCircuit.gameObject.SetActive(trackCircuit == _currentTrack);
-        }
-    }
-
-    public void IncrementTrack()
-    {
-        _currentTrackIndex = (_currentTrackIndex + 1) % _tracks.Count;
-        _currentTrack = _tracks[_currentTrackIndex];
-
-        foreach (TrackCircuit trackCircuit in _tracks)
-        {
-            trackCircuit.gameObject.SetActive(trackCircuit == _currentTrack);
-        }
+        _track.GenerateNextTrack();
     }
 }

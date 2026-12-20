@@ -18,6 +18,9 @@ public class DroneTrainingEnvironment : MonoBehaviour, ITrainingEnvironment
     [SerializeField] private Vector2 _area = new Vector2(30f, 18f);
     [Tooltip("Shortest distance from one point to the next, and from the start to the first point")]
     [SerializeField] private float _minPointSpacing = 6f;
+    [Tooltip("Shortest distance from a point to every other point and the start, so no two rings overlap. " +
+             "Never less than a ring's width")]
+    [SerializeField] private float _minPointSeparation = 5f;
     [Tooltip("How close a drone has to get to a point for it to count as reached")]
     [SerializeField] private float _reachRadius = 1.5f;
     [Tooltip("How far outside the area a drone can stray before its run ends")]
@@ -91,36 +94,49 @@ public class DroneTrainingEnvironment : MonoBehaviour, ITrainingEnvironment
         BuildMarkers();
     }
 
-    /// <summary>Random points in the area, each at least the minimum spacing from the one before.</summary>
+    /// <summary>
+    /// Random points in the area. Each is at least the minimum spacing from the one before, so every leg is a real
+    /// flight, and at least the minimum separation from all the others and the start, so no rings overlap.
+    /// </summary>
     private void BuildRoute(int seed, List<Vector2> points)
     {
-        const int maxAttempts = 100;
+        const int maxAttempts = 500;
 
         System.Random random = new System.Random(seed);
 
         points.Clear();
 
         Vector2 centre = transform.position;
-        Vector2 previous = StartTransform.position;
+        Vector2 start = StartTransform.position;
+        Vector2 previous = start;
+        float separation = Mathf.Max(_minPointSeparation, _reachRadius * 2f);
 
         for (int i = 0; i < _pointCount; i++)
         {
-            // Keep the candidate furthest from the last point, in case none is far enough away
+            // If no candidate meets both distances (the area is too crowded), keep the one that comes closest
             Vector2 best = centre;
-            float bestDistance = -1f;
+            float bestScore = float.MinValue;
 
-            for (int attempt = 0; attempt < maxAttempts && bestDistance < _minPointSpacing; attempt++)
+            for (int attempt = 0; attempt < maxAttempts && bestScore < 1f; attempt++)
             {
                 Vector2 candidate = centre + new Vector2(
                     ((float)random.NextDouble() - 0.5f) * _area.x,
                     ((float)random.NextDouble() - 0.5f) * _area.y);
 
-                float distance = Vector2.Distance(previous, candidate);
+                float nearest = Vector2.Distance(start, candidate);
 
-                if (distance > bestDistance)
+                foreach (Vector2 point in points)
+                    nearest = Mathf.Min(nearest, Vector2.Distance(point, candidate));
+
+                // 1 or more when both distances are met
+                float score = Mathf.Min(
+                    Vector2.Distance(previous, candidate) / Mathf.Max(_minPointSpacing, 0.001f),
+                    nearest / separation);
+
+                if (score > bestScore)
                 {
                     best = candidate;
-                    bestDistance = distance;
+                    bestScore = score;
                 }
             }
 

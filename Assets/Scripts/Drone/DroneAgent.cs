@@ -99,6 +99,10 @@ public class DroneAgent : MonoBehaviour, IAgentBody
 
     [SerializeField] private Thruster _leftThruster;
     [SerializeField] private Thruster _rightThruster;
+    [Tooltip("Shown once a run ends without reaching every point")]
+    [SerializeField] private GameObject _deadIcon;
+    [Tooltip("Shown on the best drone from the last generation")]
+    [SerializeField] private GameObject _bestIcon;
     [Space]
     [Tooltip("How long a drone can fly for in each generation before it's stopped")]
     [SerializeField] private float _maxLifetime = 60f;
@@ -115,6 +119,7 @@ public class DroneAgent : MonoBehaviour, IAgentBody
     private DroneState _state;
     private float _timeAlive;
     private float _timeLimit = float.PositiveInfinity;
+    private bool _isBestAgent;
 
     // The point being flown to, the route distance up to the last point reached and the length of the leg to the
     // next, and the furthest along the route the drone has been and when. Cached so the fitness stays the same if
@@ -145,6 +150,13 @@ public class DroneAgent : MonoBehaviour, IAgentBody
         _timeLimit = seconds;
     }
 
+    public void SetBestAgent(bool isBestAgent)
+    {
+        _isBestAgent = isBestAgent;
+
+        UpdateIcons();
+    }
+
     public void ResetBody()
     {
         _state = DroneState.Flying;
@@ -170,6 +182,8 @@ public class DroneAgent : MonoBehaviour, IAgentBody
         _legLength = hasRoute ? Vector2.Distance(transform.position, _environment.Points[0]) : 0f;
         _progressDistance = 0f;
         _timeAtBestProgress = 0f;
+
+        UpdateIcons();
     }
 
     public void UpdateWithTime(float deltaTime)
@@ -200,6 +214,20 @@ public class DroneAgent : MonoBehaviour, IAgentBody
         {
             EndRun();
         }
+
+        UpdateIcons();
+    }
+
+    /// <summary>A skull on a drone whose run ended early, a crown on last generation's best, both kept upright.</summary>
+    private void UpdateIcons()
+    {
+        bool crashed = _state != DroneState.Flying && _state != DroneState.Completed;
+
+        _deadIcon.SetActive(crashed && _isBestAgent == false);
+        _bestIcon.SetActive(_isBestAgent);
+
+        _deadIcon.transform.rotation = Quaternion.identity;
+        _bestIcon.transform.rotation = Quaternion.identity;
     }
 
     /// <summary>Move on to the next point once the current one is reached, and track how far along the route the drone is.</summary>

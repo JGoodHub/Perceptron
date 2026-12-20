@@ -67,6 +67,7 @@ public class DroneAgentTrainer : AgentTrainer<DroneAgentTrainer, DroneAgent>
         foreach (AgentEntity<DroneAgent> agentEntity in AgentsPool.AgentEntities)
         {
             agentEntity.AgentBody.SetTimeLimit(timeLimit);
+            agentEntity.AgentBody.SetBestAgent(agentEntity.AgentBody == CurrentBestAgent);
         }
     }
 

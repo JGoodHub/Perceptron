@@ -265,10 +265,10 @@ public class CarAgent : MonoBehaviour, IAgentBody
     }
 
     /// <summary>
-    /// A car that didn't finish scores how far it got, 0 to 100 percent of the track, plus up to
-    /// <see cref="_paceBonus"/> for getting there quickly. A finisher scores 200 plus about 100 times the track's
-    /// ideal lap time over its own, so every finisher outranks every car that didn't, and a quicker lap always
-    /// ranks higher.
+    /// Scored as a <see cref="CourseFitness"/>: a car that didn't finish scores how far it got, 0 to 100 percent of
+    /// the track, plus up to <see cref="_paceBonus"/> for getting there quickly. A finisher scores 200 plus about
+    /// 100 times the track's ideal lap time over its own, so it outranks every car that didn't finish, and a
+    /// quicker lap always ranks higher.
     /// </summary>
     public float GetFitness()
     {
@@ -279,15 +279,13 @@ public class CarAgent : MonoBehaviour, IAgentBody
         float idealLapTime = _track.Length / _maxSpeed;
 
         if (_state == AgentState.Finished)
-        {
-            return 200f + 100f * idealLapTime / _timeAlive;
-        }
+            return CourseFitness.Finished(idealLapTime, _timeAlive);
 
         // Average speed along the track from the start to the furthest point reached, as a fraction of top speed
         float pace = _timeAtBestProgress > 0f
-            ? Mathf.Clamp01((_trackProgress - _startProgress) * idealLapTime / _timeAtBestProgress)
+            ? (_trackProgress - _startProgress) * idealLapTime / _timeAtBestProgress
             : 0f;
 
-        return 100f * _trackProgress + _paceBonus * pace;
+        return CourseFitness.Unfinished(_trackProgress, pace, _paceBonus);
     }
 }

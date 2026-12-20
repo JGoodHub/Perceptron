@@ -129,7 +129,7 @@ PrefabInstance:
     m_Modifications:
     - target: {fileID: 712975859968107808, guid: 209dc53ff34844be8af77afad9c75d0f, type: 3}
       propertyPath: m_SizeDelta.y
-      value: 10
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 712975859968107808, guid: 209dc53ff34844be8af77afad9c75d0f, type: 3}
       propertyPath: m_AnchoredPosition.y
@@ -138,10 +138,6 @@ PrefabInstance:
     - target: {fileID: 5672644782964484557, guid: 209dc53ff34844be8af77afad9c75d0f, type: 3}
       propertyPath: m_Name
       value: WindowsCanvas
-      objectReference: {fileID: 0}
-    - target: {fileID: 5672644782964484557, guid: 209dc53ff34844be8af77afad9c75d0f, type: 3}
-      propertyPath: m_IsActive
-      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 6231868021959854377, guid: 209dc53ff34844be8af77afad9c75d0f, type: 3}
       propertyPath: m_Value
@@ -229,11 +225,11 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6424546426887174018, guid: 209dc53ff34844be8af77afad9c75d0f, type: 3}
       propertyPath: m_AnchorMax.x
-      value: 1
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 6424546426887174018, guid: 209dc53ff34844be8af77afad9c75d0f, type: 3}
       propertyPath: m_AnchorMax.y
-      value: 1
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 6424546426887174018, guid: 209dc53ff34844be8af77afad9c75d0f, type: 3}
       propertyPath: m_AnchorMin.y
@@ -241,15 +237,15 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6656979016642958919, guid: 209dc53ff34844be8af77afad9c75d0f, type: 3}
       propertyPath: m_AnchorMax.x
-      value: 1
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 6656979016642958919, guid: 209dc53ff34844be8af77afad9c75d0f, type: 3}
       propertyPath: m_AnchorMax.y
-      value: 1
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 6656979016642958919, guid: 209dc53ff34844be8af77afad9c75d0f, type: 3}
       propertyPath: m_SizeDelta.x
-      value: -20
+      value: 0
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
@@ -580,7 +576,7 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_LocalScale: {x: 0.5, y: 0.5, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 748217376}
@@ -631,6 +627,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _rigidbody: {fileID: 882559319}
+  _inertia: 7.5
   _leftThruster:
     _pivot: {fileID: 568908201}
     _forcePosition: {fileID: 1005761221}

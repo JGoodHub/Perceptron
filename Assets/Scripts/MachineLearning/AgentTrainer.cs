@@ -31,7 +31,7 @@ public abstract class AgentTrainer<TAgentTrainer, TAgentBody> : SceneSingleton<T
     [SerializeField]
     private int _stagnantGenerationThreshold = 50;
     [Tooltip("A saved population (the inspector's Save button) to start from instead of random networks. " +
-             "Training carries on from the generation it was saved in")]
+             "Training carries on from the generation after the saved one, with its fitness history")]
     [SerializeField]
     private TextAsset _startingPopulation;
 
@@ -47,8 +47,11 @@ public abstract class AgentTrainer<TAgentTrainer, TAgentBody> : SceneSingleton<T
 
     private ITrainingEnvironment _activeTrainingEnvironment;
 
-    private readonly Dictionary<ITrainingEnvironment, List<Vector2>> _fitnessData =
-        new Dictionary<ITrainingEnvironment, List<Vector2>>();
+    // Best fitness per generation, per course (by name, so a saved history can be put back), for the graph
+    private readonly Dictionary<string, List<Vector2>> _fitnessData = new Dictionary<string, List<Vector2>>();
+
+    // Every finished generation in order, for saving with the population
+    private readonly List<PopulationFile.GenerationRecord> _history = new List<PopulationFile.GenerationRecord>();
 
     private List<AgentEntity<TAgentBody>> _lastGenerationStandings = new List<AgentEntity<TAgentBody>>();
 
@@ -116,6 +119,9 @@ public abstract class AgentTrainer<TAgentTrainer, TAgentBody> : SceneSingleton<T
         }
 
         SetActiveTrainingEnvironment(trainingEnvironment);
+
+        // Show any history from the starting population
+        OnFitnessDataUpdated?.Invoke();
 
         SpawnAgents();
 
@@ -281,6 +287,7 @@ public abstract class AgentTrainer<TAgentTrainer, TAgentBody> : SceneSingleton<T
 
         // Log the best fitness for this training environment
         fitnessData.Add(new Vector2(fitnessData.Count, maxFitness));
+        _history.Add(new PopulationFile.GenerationRecord(_lastGenerationIndex, CourseName(trainingEnvironment), maxFitness));
         OnFitnessDataUpdated?.Invoke();
 
         // Cull and repopulate, mutating more the longer training has gone without a new best
@@ -291,13 +298,18 @@ public abstract class AgentTrainer<TAgentTrainer, TAgentBody> : SceneSingleton<T
         AgentsPool.ApplySurvivalCurve();
         AgentsPool.Repopulate(GenerationIndex, stagnation);
 
-        if (_pendingPopulation != null)
+        bool loadedPopulation = _pendingPopulation != null;
+
+        if (loadedPopulation)
         {
             ApplyPopulation(_pendingPopulation);
             _pendingPopulation = null;
         }
 
         SetActiveTrainingEnvironment(nextTrainingEnvironment);
+
+        if (loadedPopulation)
+            OnFitnessDataUpdated?.Invoke();
 
         foreach (AgentEntity<TAgentBody> agentEntity in AgentsPool.AgentEntities)
         {
@@ -324,7 +336,7 @@ public abstract class AgentTrainer<TAgentTrainer, TAgentBody> : SceneSingleton<T
         try
         {
             Directory.CreateDirectory(folder);
-            File.WriteAllText(path, PopulationFile.ToJson(GetType().Name, _lastGenerationIndex, _parameters.LayerParams, _lastGeneration));
+            File.WriteAllText(path, PopulationFile.ToJson(GetType().Name, _lastGenerationIndex, _parameters.LayerParams, _history, _lastGeneration));
         }
         catch (Exception exception)
         {
@@ -366,11 +378,15 @@ public abstract class AgentTrainer<TAgentTrainer, TAgentBody> : SceneSingleton<T
 
         _pendingPopulation = population;
 
-        message = $"Loaded {population.agents.Length} agents from {Path.GetFileName(path)}. They take over from the next generation";
+        string history = population.history.Length > 0 ? $" and {population.history.Length} generations of history" : "";
+        message = $"Loaded {population.agents.Length} agents{history} from {Path.GetFileName(path)}. They take over from the next generation";
         return true;
     }
 
-    /// <summary>Give every agent a network from the file, best first, repeating from the top if the file has fewer.</summary>
+    /// <summary>
+    /// Give every agent a network from the file, best first, repeating from the top if the file has fewer. Training
+    /// carries on from the generation after the saved one, with the file's fitness history in place of this run's.
+    /// </summary>
     private void ApplyPopulation(PopulationFile.PopulationData population)
     {
         List<AgentEntity<TAgentBody>> agentEntities = AgentsPool.AgentEntities;
@@ -381,9 +397,27 @@ public abstract class AgentTrainer<TAgentTrainer, TAgentBody> : SceneSingleton<T
             agentEntities[i].AssignBrain(PopulationFile.CreatePerceptron(agent, _parameters.LayerParams));
         }
 
-        // Carry on the mutation schedule from where the population was saved
+        // The saved generation has already run and is in the history, so these agents run as the next one. This
+        // also carries on the mutation schedule from where it was saved
         if (population.generation >= 0)
-            GenerationIndex = population.generation;
+            GenerationIndex = population.generation + 1;
+
+        if (population.history.Length > 0)
+        {
+            _history.Clear();
+            _history.AddRange(population.history);
+
+            _fitnessData.Clear();
+
+            foreach (PopulationFile.GenerationRecord record in _history)
+            {
+                List<Vector2> fitnessData = GetFitnessData(record.course);
+                fitnessData.Add(new Vector2(fitnessData.Count, record.bestFitness));
+            }
+        }
+
+        // Give the loaded agents a full run at improving before the course changes
+        _stagnantGenerationCountdown = _stagnantGenerationThreshold;
     }
 
     #endregion
@@ -416,16 +450,23 @@ public abstract class AgentTrainer<TAgentTrainer, TAgentBody> : SceneSingleton<T
         GetFitnessData(trainingEnvironment);
     }
 
-    private List<Vector2> GetFitnessData(ITrainingEnvironment trainingEnvironment)
+    private List<Vector2> GetFitnessData(ITrainingEnvironment trainingEnvironment) =>
+        GetFitnessData(CourseName(trainingEnvironment));
+
+    private List<Vector2> GetFitnessData(string course)
     {
-        if (_fitnessData.TryGetValue(trainingEnvironment, out List<Vector2> fitnessData) == false)
+        if (_fitnessData.TryGetValue(course, out List<Vector2> fitnessData) == false)
         {
             fitnessData = new List<Vector2> { Vector2.zero };
-            _fitnessData.Add(trainingEnvironment, fitnessData);
+            _fitnessData.Add(course, fitnessData);
         }
 
         return fitnessData;
     }
+
+    /// <summary>What a course is called in the fitness history: its object's name, such as TrackOne.</summary>
+    private static string CourseName(ITrainingEnvironment trainingEnvironment) =>
+        trainingEnvironment is UnityEngine.Object unityObject ? unityObject.name : trainingEnvironment.GetType().Name;
 
     private void HandleOnlyShowBestAgentsChanged(bool previousValue, bool onlyShowBestAgents)
     {

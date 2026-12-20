@@ -27,7 +27,10 @@ public interface IAgentTrainer
     /// <param name="message">What happened, to show the user.</param>
     bool SavePopulation(out string message);
 
-    /// <summary>Read a saved population. Its agents replace the current ones from the next generation.</summary>
+    /// <summary>
+    /// Read a saved population. From the next generation its agents replace the current ones, and its generation count
+    /// and fitness history replace this run's.
+    /// </summary>
     /// <param name="message">What happened, to show the user.</param>
     bool LoadPopulation(string path, out string message);
 }

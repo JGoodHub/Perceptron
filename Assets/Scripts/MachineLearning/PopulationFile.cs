@@ -7,8 +7,9 @@ using NeuralNet;
 using UnityEngine;
 
 /// <summary>
-/// Saves and loads a trained population as JSON. The file lists the network's layers once, then every agent best
-/// first with its fitness and seed, and its neurons layer by layer, one neuron per line:
+/// Saves and loads a trained population as JSON. The file lists the network's layers once, then the best fitness of
+/// every generation so far, then every agent best first with its fitness and seed, and its neurons layer by layer,
+/// one neuron per line:
 /// <code>
 /// {
 ///     "format": "perceptron-population",
@@ -19,6 +20,10 @@ using UnityEngine;
 ///     "layers": [
 ///         { "neurons": 14, "activation": "Linear" },
 ///         { "neurons": 16, "activation": "Tanh" }
+///     ],
+///     "history": [
+///         { "generation": 0, "course": "TrackOne", "bestFitness": 3.2 },
+///         { "generation": 1, "course": "TrackOne", "bestFitness": 5.75 }
 ///     ],
 ///     "agents": [
 ///         {
@@ -62,7 +67,27 @@ public static class PopulationFile
         // The generation these agents ran in, or -1 if unknown
         public int generation = -1;
         public LayerData[] layers;
+        // Every generation up to and including this one; empty in files saved before history was kept
+        public GenerationRecord[] history;
         public AgentData[] agents;
+    }
+
+    /// <summary>How one generation went: the best fitness, and the course it was set on.</summary>
+    [Serializable]
+    public class GenerationRecord
+    {
+        public int generation;
+        public string course;
+        public float bestFitness;
+
+        public GenerationRecord() { }
+
+        public GenerationRecord(int generation, string course, float bestFitness)
+        {
+            this.generation = generation;
+            this.course = course;
+            this.bestFitness = bestFitness;
+        }
     }
 
     [Serializable]
@@ -112,14 +137,15 @@ public static class PopulationFile
         }
     }
 
-    public static string ToJson(string trainer, int generation, LayerParams[] layers, IReadOnlyList<Entry> entries)
+    public static string ToJson(string trainer, int generation, LayerParams[] layers,
+        IReadOnlyList<GenerationRecord> history, IReadOnlyList<Entry> entries)
     {
         StringBuilder json = new StringBuilder();
 
         json.Append("{\n");
         json.Append($"    \"format\": \"{Format}\",\n");
         json.Append($"    \"version\": {Version},\n");
-        json.Append($"    \"trainer\": \"{trainer}\",\n");
+        json.Append($"    \"trainer\": \"{Escape(trainer)}\",\n");
         json.Append($"    \"savedAt\": \"{DateTime.Now:yyyy-MM-ddTHH:mm:ss}\",\n");
         json.Append($"    \"generation\": {generation},\n");
 
@@ -128,6 +154,16 @@ public static class PopulationFile
         {
             json.Append($"        {{ \"neurons\": {layers[l].NeuronCount}, \"activation\": \"{layers[l].ActivationFunctionType}\" }}");
             json.Append(l < layers.Length - 1 ? ",\n" : "\n");
+        }
+        json.Append("    ],\n");
+
+        json.Append("    \"history\": [\n");
+        for (int g = 0; g < history.Count; g++)
+        {
+            GenerationRecord record = history[g];
+
+            json.Append($"        {{ \"generation\": {record.generation}, \"course\": \"{Escape(record.course)}\", \"bestFitness\": {Number(record.bestFitness)} }}");
+            json.Append(g < history.Count - 1 ? ",\n" : "\n");
         }
         json.Append("    ],\n");
 
@@ -175,6 +211,9 @@ public static class PopulationFile
         return json.ToString();
     }
 
+    private static string Escape(string text) =>
+        (text ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"");
+
     /// <summary>Shortest text that reads back as exactly the same float.</summary>
     private static string Number(float value)
     {
@@ -205,7 +244,12 @@ public static class PopulationFile
         }
 
         error = Validate(data, expectedLayers);
-        return error == null ? data : null;
+
+        if (error != null)
+            return null;
+
+        data.history ??= Array.Empty<GenerationRecord>();
+        return data;
     }
 
     private static string Validate(PopulationData data, LayerParams[] expectedLayers)

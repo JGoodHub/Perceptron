@@ -1,0 +1,109 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+/// <summary>
+/// The panel down the right of the screen: how training is going, the fitness graph and the simulation controls.
+/// The world camera is narrowed to the rest of the screen, so the panel never covers the simulation.
+/// Works with whichever trainer (car, drone, ...) is running in the scene.
+/// </summary>
+public class TrainingInspector : MonoBehaviour
+{
+    [Tooltip("Share of the screen's width the panel takes, from the right edge")]
+    [Range(0.1f, 0.5f)]
+    [SerializeField] private float _width = 0.25f;
+    [SerializeField] private RectTransform _panel;
+    [Tooltip("The camera that shows the simulation. The main camera if empty")]
+    [SerializeField] private Camera _worldCamera;
+
+    [Header("Progress")]
+    [SerializeField] private TMP_Text _titleText;
+    [SerializeField] private TMP_Text _generationText;
+    [SerializeField] private TMP_Text _bestFitnessText;
+    [SerializeField] private TMP_Text _lastFitnessText;
+    [SerializeField] private TMP_Text _nextCourseText;
+    [SerializeField] private FitnessGraph _fitnessGraph;
+
+    [Header("Simulation")]
+    [SerializeField] private Toggle _yieldEveryFrameToggle;
+    [SerializeField] private Toggle _yieldEveryAgentToggle;
+    [SerializeField] private Toggle _onlyShowBestAgentsToggle;
+
+    private IAgentTrainer _trainer;
+
+    private void Awake()
+    {
+        ApplyWidth();
+    }
+
+    private void OnValidate()
+    {
+        if (_panel != null)
+            _panel.anchorMin = new Vector2(1f - _width, 0f);
+    }
+
+    private void Start()
+    {
+        _trainer = FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None)
+            .Where(behaviour => behaviour.isActiveAndEnabled)
+            .OfType<IAgentTrainer>()
+            .FirstOrDefault();
+
+        if (_trainer == null)
+        {
+            _titleText.text = "No trainer running";
+            _yieldEveryFrameToggle.interactable = false;
+            _yieldEveryAgentToggle.interactable = false;
+            _onlyShowBestAgentsToggle.interactable = false;
+            _fitnessGraph.SetData(new List<Vector2>());
+            return;
+        }
+
+        _titleText.text = Regex.Replace(((MonoBehaviour)_trainer).name, "(?<=[a-z])(?=[A-Z])", " ");
+
+        _yieldEveryFrameToggle.SetIsOnWithoutNotify(_trainer.YieldEveryFrame);
+        _yieldEveryFrameToggle.onValueChanged.AddListener(value => _trainer.YieldEveryFrame = value);
+
+        _yieldEveryAgentToggle.SetIsOnWithoutNotify(_trainer.YieldEveryAgent);
+        _yieldEveryAgentToggle.onValueChanged.AddListener(value => _trainer.YieldEveryAgent = value);
+
+        _onlyShowBestAgentsToggle.SetIsOnWithoutNotify(_trainer.OnlyShowBestAgents.Value);
+        _onlyShowBestAgentsToggle.onValueChanged.AddListener(value => _trainer.OnlyShowBestAgents.Value = value);
+
+        _trainer.OnFitnessDataUpdated += Refresh;
+        Refresh();
+    }
+
+    private void OnDestroy()
+    {
+        if (_trainer != null)
+            _trainer.OnFitnessDataUpdated -= Refresh;
+    }
+
+    private void ApplyWidth()
+    {
+        _panel.anchorMin = new Vector2(1f - _width, 0f);
+        _panel.anchorMax = Vector2.one;
+
+        Camera worldCamera = _worldCamera != null ? _worldCamera : Camera.main;
+
+        if (worldCamera != null)
+            worldCamera.rect = new Rect(0f, 0f, 1f - _width, 1f);
+    }
+
+    private void Refresh()
+    {
+        List<Vector2> fitnessData = _trainer.ActiveEnvironmentFitnessData;
+        bool hasData = fitnessData.Count > 0;
+
+        _generationText.text = _trainer.GenerationIndex.ToString();
+        _bestFitnessText.text = hasData ? fitnessData.Max(point => point.y).ToString("0.0") : "-";
+        _lastFitnessText.text = hasData ? fitnessData[fitnessData.Count - 1].y.ToString("0.0") : "-";
+        _nextCourseText.text = $"{_trainer.StagnantGenerationCountdown} generations";
+
+        _fitnessGraph.SetData(fitnessData);
+    }
+}

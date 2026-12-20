@@ -40,6 +40,9 @@ public class TrackCircuit : MonoBehaviour, ITrainingEnvironment
 
     private const float AlignedDotThreshold = -0.6f;
 
+    // How far in front of the road the cars start, towards the camera, so they and their trails draw over it
+    private const float StartDepth = 1f;
+
     // The course's centre line, end to end, in this object's space and in world space, and the part from the start
     // to the finish line that progress is measured along, with the distance along it to each point
     private Vector2[] _localLine;
@@ -389,7 +392,7 @@ public class TrackCircuit : MonoBehaviour, ITrainingEnvironment
     {
         GameObject finish = new GameObject("FinishLine") { layer = LayerMask.NameToLayer("Finish"), tag = "Finish" };
         finish.transform.SetParent(_generatedRoot, false);
-        finish.transform.SetPositionAndRotation(position, FacingRotation(direction));
+        finish.transform.SetPositionAndRotation(OnRoad(position), FacingRotation(direction));
 
         float tileSize = _width / 3f;
 
@@ -411,11 +414,12 @@ public class TrackCircuit : MonoBehaviour, ITrainingEnvironment
             _startTransform.SetParent(transform, false);
         }
 
-        _startTransform.SetPositionAndRotation(new Vector3(position.x, position.y, transform.position.z), FacingRotation(direction));
+        _startTransform.SetPositionAndRotation(new Vector3(position.x, position.y, transform.position.z - StartDepth),
+            FacingRotation(direction));
 
         GameObject marking = new GameObject("StartMarking");
         marking.transform.SetParent(_generatedRoot, false);
-        marking.transform.SetPositionAndRotation(_startTransform.position, _startTransform.rotation);
+        marking.transform.SetPositionAndRotation(OnRoad(position), _startTransform.rotation);
 
         AddTile(marking.transform, "Marking", _startSprite, Vector2.zero, _width / 3f);
     }
@@ -438,8 +442,16 @@ public class TrackCircuit : MonoBehaviour, ITrainingEnvironment
         tile.transform.localScale = Vector3.one * size;
     }
 
+    /// <summary>A point on the track at the depth of the road.</summary>
+    private Vector3 OnRoad(Vector2 point) => new Vector3(point.x, point.y, transform.position.z);
+
+    /// <summary>
+    /// Turned in the plane of the track only, to face the direction. A car's graphics are layered towards the camera
+    /// along its own z, so a turn that flipped it over, as one from straight up to straight down can, would put them
+    /// behind it.
+    /// </summary>
     private static Quaternion FacingRotation(Vector2 direction) =>
-        Quaternion.FromToRotation(Vector3.up, new Vector3(direction.x, direction.y, 0f));
+        Quaternion.LookRotation(Vector3.forward, new Vector3(direction.x, direction.y, 0f));
 
     #endregion
 

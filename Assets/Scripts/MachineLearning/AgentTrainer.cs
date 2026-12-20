@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Cysharp.Threading.Tasks;
 using GoodHub.Core.Runtime;
@@ -29,6 +30,10 @@ public abstract class AgentTrainer<TAgentTrainer, TAgentBody> : SceneSingleton<T
     private int _maxGenerations = 9999;
     [SerializeField]
     private int _stagnantGenerationThreshold = 50;
+    [Tooltip("A saved population (the inspector's Save button) to start from instead of random networks. " +
+             "Training carries on from the generation it was saved in")]
+    [SerializeField]
+    private TextAsset _startingPopulation;
 
     [Space]
     [SerializeField, FormerlySerializedAs("YieldEveryFrame")]
@@ -46,6 +51,12 @@ public abstract class AgentTrainer<TAgentTrainer, TAgentBody> : SceneSingleton<T
         new Dictionary<ITrainingEnvironment, List<Vector2>>();
 
     private List<AgentEntity<TAgentBody>> _lastGenerationStandings = new List<AgentEntity<TAgentBody>>();
+
+    // The last finished generation's networks and fitness, best first, for saving. Breeding never changes a network
+    // in place (children are new networks), so these stay as they were when the generation finished.
+    private List<PopulationFile.Entry> _lastGeneration = new List<PopulationFile.Entry>();
+    private int _lastGenerationIndex;
+    private PopulationFile.PopulationData _pendingPopulation;
 
     public event Action OnFitnessDataUpdated;
 
@@ -78,6 +89,17 @@ public abstract class AgentTrainer<TAgentTrainer, TAgentBody> : SceneSingleton<T
     private void Start()
     {
         AgentsPool = new AgentsPool<TAgentBody>(_parameters);
+
+        if (_startingPopulation != null)
+        {
+            PopulationFile.PopulationData population =
+                PopulationFile.FromJson(_startingPopulation.text, _parameters.LayerParams, out string error);
+
+            if (population != null)
+                ApplyPopulation(population);
+            else
+                Debug.LogError($"{name}: can't start from {_startingPopulation.name}: {error}. Starting from random networks instead");
+        }
 
         _stagnantGenerationCountdown = _stagnantGenerationThreshold;
 
@@ -232,6 +254,8 @@ public abstract class AgentTrainer<TAgentTrainer, TAgentBody> : SceneSingleton<T
         List<Vector2> fitnessData = GetFitnessData(trainingEnvironment);
 
         _lastGenerationStandings = AgentsPool.AgentEntities.OrderByDescending(agent => agent.Fitness).ToList();
+        _lastGeneration = _lastGenerationStandings.Select(agent => new PopulationFile.Entry(agent.Perceptron, agent.Fitness)).ToList();
+        _lastGenerationIndex = GenerationIndex;
 
         AgentEntity<TAgentBody> bestAgentEntity = _lastGenerationStandings[0];
         float maxFitness = bestAgentEntity.Fitness;
@@ -267,6 +291,12 @@ public abstract class AgentTrainer<TAgentTrainer, TAgentBody> : SceneSingleton<T
         AgentsPool.ApplySurvivalCurve();
         AgentsPool.Repopulate(GenerationIndex, stagnation);
 
+        if (_pendingPopulation != null)
+        {
+            ApplyPopulation(_pendingPopulation);
+            _pendingPopulation = null;
+        }
+
         SetActiveTrainingEnvironment(nextTrainingEnvironment);
 
         foreach (AgentEntity<TAgentBody> agentEntity in AgentsPool.AgentEntities)
@@ -276,6 +306,87 @@ public abstract class AgentTrainer<TAgentTrainer, TAgentBody> : SceneSingleton<T
 
         UpdateAgentsVisibility();
     }
+
+    #region Saving and loading populations
+
+    public bool SavePopulation(out string message)
+    {
+        if (_lastGeneration.Count == 0)
+        {
+            message = "Nothing to save until the first generation finishes";
+            return false;
+        }
+
+        string folder = PopulationFile.DefaultFolder;
+        string fileName = $"{GetType().Name.Replace("AgentTrainer", "")}_gen{_lastGenerationIndex}_{DateTime.Now:yyyy-MM-dd_HHmmss}.json";
+        string path = Path.Combine(folder, fileName);
+
+        try
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(path, PopulationFile.ToJson(GetType().Name, _lastGenerationIndex, _parameters.LayerParams, _lastGeneration));
+        }
+        catch (Exception exception)
+        {
+            message = $"Couldn't save: {exception.Message}";
+            return false;
+        }
+
+#if UNITY_EDITOR
+        // Import it straight away, so it can be dragged onto a trainer's Starting Population
+        if (path.StartsWith(Application.dataPath))
+            AssetDatabase.ImportAsset("Assets" + path.Substring(Application.dataPath.Length).Replace('\\', '/'));
+#endif
+
+        message = $"Saved generation {_lastGenerationIndex} to {fileName}";
+        return true;
+    }
+
+    public bool LoadPopulation(string path, out string message)
+    {
+        string json;
+
+        try
+        {
+            json = File.ReadAllText(path);
+        }
+        catch (Exception exception)
+        {
+            message = $"Couldn't read {Path.GetFileName(path)}: {exception.Message}";
+            return false;
+        }
+
+        PopulationFile.PopulationData population = PopulationFile.FromJson(json, _parameters.LayerParams, out string error);
+
+        if (population == null)
+        {
+            message = $"Can't load {Path.GetFileName(path)}: {error}";
+            return false;
+        }
+
+        _pendingPopulation = population;
+
+        message = $"Loaded {population.agents.Length} agents from {Path.GetFileName(path)}. They take over from the next generation";
+        return true;
+    }
+
+    /// <summary>Give every agent a network from the file, best first, repeating from the top if the file has fewer.</summary>
+    private void ApplyPopulation(PopulationFile.PopulationData population)
+    {
+        List<AgentEntity<TAgentBody>> agentEntities = AgentsPool.AgentEntities;
+
+        for (int i = 0; i < agentEntities.Count; i++)
+        {
+            PopulationFile.AgentData agent = population.agents[i % population.agents.Length];
+            agentEntities[i].AssignBrain(PopulationFile.CreatePerceptron(agent, _parameters.LayerParams));
+        }
+
+        // Carry on the mutation schedule from where the population was saved
+        if (population.generation >= 0)
+            GenerationIndex = population.generation;
+    }
+
+    #endregion
 
     private void ExportBestAgent()
     {

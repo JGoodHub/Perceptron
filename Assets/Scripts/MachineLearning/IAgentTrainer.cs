@@ -22,4 +22,12 @@ public interface IAgentTrainer
     int StagnantGenerationCountdown { get; }
 
     List<Vector2> ActiveEnvironmentFitnessData { get; }
+
+    /// <summary>Save the last finished generation, best first, to a JSON file in <see cref="PopulationFile.DefaultFolder"/>.</summary>
+    /// <param name="message">What happened, to show the user.</param>
+    bool SavePopulation(out string message);
+
+    /// <summary>Read a saved population. Its agents replace the current ones from the next generation.</summary>
+    /// <param name="message">What happened, to show the user.</param>
+    bool LoadPopulation(string path, out string message);
 }

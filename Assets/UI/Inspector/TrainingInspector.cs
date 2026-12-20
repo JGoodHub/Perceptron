@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using TMPro;
@@ -32,6 +33,13 @@ public class TrainingInspector : MonoBehaviour
     [SerializeField] private Toggle _yieldEveryAgentToggle;
     [SerializeField] private Toggle _onlyShowBestAgentsToggle;
 
+    [Header("Population")]
+    [SerializeField] private Button _savePopulationButton;
+    [SerializeField] private Button _loadPopulationButton;
+    [SerializeField] private TMP_Text _populationStatusText;
+    [SerializeField] private Color _statusColour = new Color(0.54f, 0.58f, 0.63f);
+    [SerializeField] private Color _errorColour = new Color(0.9f, 0.33f, 0.29f);
+
     private IAgentTrainer _trainer;
 
     private void Awake()
@@ -58,6 +66,8 @@ public class TrainingInspector : MonoBehaviour
             _yieldEveryFrameToggle.interactable = false;
             _yieldEveryAgentToggle.interactable = false;
             _onlyShowBestAgentsToggle.interactable = false;
+            _savePopulationButton.interactable = false;
+            _loadPopulationButton.interactable = false;
             _fitnessGraph.SetData(new List<Vector2>());
             return;
         }
@@ -72,6 +82,9 @@ public class TrainingInspector : MonoBehaviour
 
         _onlyShowBestAgentsToggle.SetIsOnWithoutNotify(_trainer.OnlyShowBestAgents.Value);
         _onlyShowBestAgentsToggle.onValueChanged.AddListener(value => _trainer.OnlyShowBestAgents.Value = value);
+
+        _savePopulationButton.onClick.AddListener(SavePopulation);
+        _loadPopulationButton.onClick.AddListener(LoadPopulation);
 
         _trainer.OnFitnessDataUpdated += Refresh;
         Refresh();
@@ -92,6 +105,51 @@ public class TrainingInspector : MonoBehaviour
 
         if (worldCamera != null)
             worldCamera.rect = new Rect(0f, 0f, 1f - _width, 1f);
+    }
+
+    private void SavePopulation()
+    {
+        bool saved = _trainer.SavePopulation(out string message);
+        ShowPopulationStatus(message, saved);
+    }
+
+    private void LoadPopulation()
+    {
+        string path = PickPopulationFile();
+
+        if (path == null)
+            return;
+
+        bool loaded = _trainer.LoadPopulation(path, out string message);
+        ShowPopulationStatus(message, loaded);
+    }
+
+    private string PickPopulationFile()
+    {
+#if UNITY_EDITOR
+        string path = UnityEditor.EditorUtility.OpenFilePanel("Load population", PopulationFile.DefaultFolder, "json");
+        return string.IsNullOrEmpty(path) ? null : path;
+#else
+        // A build has no file picker, so load the most recent save
+        DirectoryInfo folder = new DirectoryInfo(PopulationFile.DefaultFolder);
+        FileInfo newest = folder.Exists
+            ? folder.GetFiles("*.json").OrderByDescending(file => file.LastWriteTimeUtc).FirstOrDefault()
+            : null;
+
+        if (newest == null)
+        {
+            ShowPopulationStatus($"No saved populations in {folder.FullName}", false);
+            return null;
+        }
+
+        return newest.FullName;
+#endif
+    }
+
+    private void ShowPopulationStatus(string message, bool succeeded)
+    {
+        _populationStatusText.text = message;
+        _populationStatusText.color = succeeded ? _statusColour : _errorColour;
     }
 
     private void Refresh()

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
 
 /// <summary>
@@ -28,6 +29,8 @@ public class DroneTrainingEnvironment : MonoBehaviour, ITrainingEnvironment
     [SerializeField] private Color _routeLineColour = new Color(1f, 1f, 1f, 0.25f);
     [SerializeField] private float _routeLineWidth = 0.08f;
     [SerializeField] private int _markerSortingOrder = -10;
+    [Tooltip("Height of the number in each ring, in world units")]
+    [SerializeField] private float _numberSize = 1.5f;
 
     private readonly List<Vector2> _points = new List<Vector2>();
     private int _routeSeed;
@@ -146,9 +149,13 @@ public class DroneTrainingEnvironment : MonoBehaviour, ITrainingEnvironment
             CreateLine(previous, point);
 
             float t = _points.Count > 1 ? i / (float)(_points.Count - 1) : 0f;
-            SpriteRenderer ring = CreateMarker($"Point_{i + 1}", GetRingSprite(), Color.Lerp(_firstPointColour, _lastPointColour, t));
+            Color colour = Color.Lerp(_firstPointColour, _lastPointColour, t);
+
+            SpriteRenderer ring = CreateMarker($"Point_{i + 1}", GetRingSprite(), colour);
             ring.transform.position = point;
             ring.transform.localScale = Vector3.one * (_reachRadius * 2f);
+
+            CreateNumber(i + 1, point, colour);
 
             previous = point;
         }
@@ -162,6 +169,24 @@ public class DroneTrainingEnvironment : MonoBehaviour, ITrainingEnvironment
         line.transform.position = (from + to) / 2f;
         line.transform.rotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg);
         line.transform.localScale = new Vector3(direction.magnitude, _routeLineWidth, 1f);
+    }
+
+    /// <summary>The point's place in the route, in the middle of its ring.</summary>
+    private void CreateNumber(int number, Vector2 position, Color colour)
+    {
+        GameObject label = new GameObject($"Number_{number}");
+        label.transform.SetParent(_markersRoot, false);
+        label.transform.position = position;
+
+        TextMeshPro text = label.AddComponent<TextMeshPro>();
+        text.text = number.ToString();
+        text.fontSize = _numberSize * 10f; // A world-space TextMeshPro's font size is ten times its size in units
+        text.fontStyle = FontStyles.Bold;
+        text.color = colour;
+        text.alignment = TextAlignmentOptions.Center;
+        text.textWrappingMode = TextWrappingModes.NoWrap;
+        text.rectTransform.sizeDelta = Vector2.one * (_reachRadius * 2f);
+        text.sortingOrder = _markerSortingOrder + 1;
     }
 
     private SpriteRenderer CreateMarker(string markerName, Sprite sprite, Color colour)
@@ -252,6 +277,16 @@ public class DroneTrainingEnvironment : MonoBehaviour, ITrainingEnvironment
 
             Gizmos.DrawLine(previous, points[i]);
             Gizmos.DrawWireSphere(points[i], _reachRadius);
+
+#if UNITY_EDITOR
+            // In play mode the markers carry the numbers
+            if (Application.isPlaying == false)
+            {
+                GUIStyle style = new GUIStyle(UnityEditor.EditorStyles.boldLabel) { alignment = TextAnchor.MiddleCenter };
+                style.normal.textColor = Gizmos.color;
+                UnityEditor.Handles.Label(points[i], (i + 1).ToString(), style);
+            }
+#endif
 
             previous = points[i];
         }

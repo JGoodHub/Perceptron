@@ -9,8 +9,7 @@ using UnityEngine;
 public class TrackCircuit : MonoBehaviour, ITrainingEnvironment
 {
     [Header("Course")]
-    [Tooltip("Seed for the first track; each new track uses the next seed")]
-    [SerializeField] private int _seed;
+    [Tooltip("How the courses are made. The track manager picks the seed of each")]
     [SerializeField] private TrackPathGenerator.Settings _course = new TrackPathGenerator.Settings();
 
     [Header("Track")]
@@ -53,8 +52,9 @@ public class TrackCircuit : MonoBehaviour, ITrainingEnvironment
     private Transform _generatedRoot;
     private readonly List<Material> _materials = new List<Material>();
 
-    // Edit mode preview of the first track
+    // Edit mode preview of the first track, and the seed it's from
     private Vector2[] _previewLine;
+    private int _previewSeed;
 
     public Transform StartTransform => _startTransform;
 
@@ -69,11 +69,6 @@ public class TrackCircuit : MonoBehaviour, ITrainingEnvironment
 
     /// <summary>Each track gets its own line in the fitness history, named for the seed it was made from.</summary>
     public string CourseName => $"Track {_trackSeed}";
-
-    private void Awake()
-    {
-        GenerateTrack(_seed);
-    }
 
     private void OnDestroy()
     {
@@ -163,7 +158,8 @@ public class TrackCircuit : MonoBehaviour, ITrainingEnvironment
 
     #region Generating
 
-    private void GenerateTrack(int seed)
+    /// <summary>Replace the track with the one made from the seed.</summary>
+    public void GenerateTrack(int seed)
     {
         _trackSeed = seed;
 
@@ -458,12 +454,16 @@ public class TrackCircuit : MonoBehaviour, ITrainingEnvironment
     {
         Vector2[] line = _centreLine;
 
-        // Outside play mode, preview the first track
+        // Outside play mode, preview the first track: the one from the simulation's seed
         if (Application.isPlaying == false)
         {
-            if (_previewLine == null)
+            int seed = TrackManager.FirstTrackSeed();
+
+            if (_previewLine == null || _previewSeed != seed)
             {
-                Vector2[] localLine = TrackPathGenerator.Generate(_seed, _course, out _);
+                _previewSeed = seed;
+
+                Vector2[] localLine = TrackPathGenerator.Generate(seed, _course, out _);
                 _previewLine = new Vector2[localLine.Length];
 
                 for (int i = 0; i < localLine.Length; i++)

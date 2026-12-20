@@ -89,6 +89,9 @@ public abstract class AgentTrainer<TAgentTrainer, TAgentBody> : SceneSingleton<T
     /// <summary>The best performing agent from the last completed generation.</summary>
     protected TAgentBody CurrentBestAgent { get; private set; }
 
+    /// <summary>The simulation's seed, which the networks, and anything else random about training, start from.</summary>
+    public int Seed => _parameters.Seed;
+
     private void Start()
     {
         AgentsPool = new AgentsPool<TAgentBody>(_parameters);

@@ -19,6 +19,12 @@ public interface IAgentTrainer
 
     int GenerationIndex { get; }
 
+    /// <summary>How many agents run in each generation.</summary>
+    int AgentCount { get; }
+
+    /// <summary>How many of this generation's agents are still going: not crashed, stopped or finished.</summary>
+    int ActiveAgentCount { get; }
+
     int StagnantGenerationCountdown { get; }
 
     List<Vector2> ActiveEnvironmentFitnessData { get; }

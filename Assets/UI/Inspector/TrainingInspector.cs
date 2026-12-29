@@ -23,6 +23,8 @@ public class TrainingInspector : MonoBehaviour
     [Header("Progress")]
     [SerializeField] private TMP_Text _titleText;
     [SerializeField] private TMP_Text _generationText;
+    [Tooltip("Agents still going this generation, out of all of them")]
+    [SerializeField] private TMP_Text _agentsAliveText;
     [SerializeField] private TMP_Text _bestFitnessText;
     [SerializeField] private TMP_Text _lastFitnessText;
     [SerializeField] private TMP_Text _nextCourseText;
@@ -41,6 +43,10 @@ public class TrainingInspector : MonoBehaviour
     [SerializeField] private Color _errorColour = new Color(0.9f, 0.33f, 0.29f);
 
     private IAgentTrainer _trainer;
+
+    // The counts on show, so the text is only rebuilt when they change
+    private int _shownActiveAgents = -1;
+    private int _shownAgents = -1;
 
     private void Awake()
     {
@@ -88,6 +94,23 @@ public class TrainingInspector : MonoBehaviour
 
         _trainer.OnFitnessDataUpdated += Refresh;
         Refresh();
+    }
+
+    private void Update()
+    {
+        if (_trainer == null)
+            return;
+
+        // Agents stop all through a generation, so unlike the rest this can't wait for the end of one
+        int activeAgents = _trainer.ActiveAgentCount;
+        int agents = _trainer.AgentCount;
+
+        if (activeAgents == _shownActiveAgents && agents == _shownAgents)
+            return;
+
+        _shownActiveAgents = activeAgents;
+        _shownAgents = agents;
+        _agentsAliveText.text = $"{activeAgents} / {agents}";
     }
 
     private void OnDestroy()

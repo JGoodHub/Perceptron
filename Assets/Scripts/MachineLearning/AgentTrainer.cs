@@ -83,6 +83,27 @@ public abstract class AgentTrainer<TAgentTrainer, TAgentBody> : SceneSingleton<T
 
     public int GenerationIndex { get; private set; }
 
+    public int AgentCount => AgentsPool != null ? AgentsPool.AgentEntities.Count : 0;
+
+    public int ActiveAgentCount
+    {
+        get
+        {
+            if (AgentsPool == null)
+                return 0;
+
+            int count = 0;
+
+            foreach (AgentEntity<TAgentBody> agentEntity in AgentsPool.AgentEntities)
+            {
+                if (agentEntity.AgentBody != null && agentEntity.AgentBody.IsActive)
+                    count++;
+            }
+
+            return count;
+        }
+    }
+
     public int StagnantGenerationCountdown => _stagnantGenerationCountdown;
 
     public List<Vector2> ActiveEnvironmentFitnessData =>

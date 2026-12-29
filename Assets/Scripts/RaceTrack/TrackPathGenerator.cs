@@ -16,14 +16,15 @@ public static class TrackPathGenerator
     [Serializable]
     public class Settings
     {
-        [Tooltip("Size of the area the track's centre line stays inside")]
-        public Vector2 Area = new Vector2(19f, 13.5f);
+        [Tooltip("Size of the area the track's centre line stays inside. A longer track needs more, about 5 to 6 for each " +
+                 "unit of length, or it boxes itself in before it's long enough")]
+        public Vector2 Area = new Vector2(28f, 20f);
 
         [Tooltip("Shortest and longest the track can be along its centre line")]
-        public Vector2 Length = new Vector2(45f, 55f);
+        public Vector2 Length = new Vector2(90f, 110f);
 
         [Tooltip("Shortest and longest straight between two corners")]
-        public Vector2 StraightLengths = new Vector2(1f, 8f);
+        public Vector2 StraightLengths = new Vector2(1f, 10f);
 
         [Tooltip("Shortest straight at each end, for the cars to get going on and for the finish line")]
         public float EndStraight = 4f;
@@ -42,10 +43,10 @@ public static class TrackPathGenerator
 
         [Header("Balance")]
         [Tooltip("Length of the longest straight to look for")]
-        public float LongestStraight = 6f;
+        public float LongestStraight = 8f;
 
         [Tooltip("Turning, in degrees, to look for in corners tighter than Tight Radius")]
-        public float TightTurning = 270f;
+        public float TightTurning = 540f;
 
         [Tooltip("Corners with a radius below this count as tight")]
         public float TightRadius = 3f;
@@ -78,12 +79,11 @@ public static class TrackPathGenerator
 
     // Corners tried at each step of a track, and the most laid and taken up again in one go at a track
     private const int CandidatesPerCorner = 10;
-    private const int MaxPlacements = 300;
+    private const int MaxPlacements = 1500;
 
-    // How far ahead to look for open track, and how finely. Past Enough Room, more room ahead counts for nothing
-    private const float LookAhead = 20f;
+    // How far ahead to look for open track, and how finely. More room than that counts for nothing
+    private const float LookAhead = 8f;
     private const float LookAheadStep = 0.5f;
-    private const float EnoughRoom = 8f;
 
     // How much a corner that evens out the turning left and right counts for, as metres of room ahead, and the most
     // added at random to each corner's ranking so tracks vary
@@ -167,8 +167,98 @@ public static class TrackPathGenerator
         public float LeftTurning;
         public float RightTurning;
 
+        // Every other point, in order along the track, by the cell it's in of a grid over the area. The cells are as
+        // wide as the clearance, so any point too close to a place is in the cell there or one of those round it
+        private readonly List<int>[] _cells;
+        private readonly int _columns;
+        private readonly int _rows;
+        private readonly Vector2 _halfArea;
+        private readonly float _clearance;
+
+        public Course(Vector2 area, float clearance)
+        {
+            _halfArea = area / 2f;
+            _clearance = Mathf.Max(clearance, 0.1f);
+            _columns = Mathf.FloorToInt(area.x / _clearance) + 1;
+            _rows = Mathf.FloorToInt(area.y / _clearance) + 1;
+            _cells = new List<int>[_columns * _rows];
+
+            for (int i = 0; i < _cells.Length; i++)
+                _cells[i] = new List<int>();
+        }
+
         public Vector2 End => Points[^1];
         public float Length => Distances[^1];
+
+        /// <summary>Add a point, inside the area, to the end.</summary>
+        public void Add(Vector2 point, float distance)
+        {
+            // Every other point is near enough for telling what's close, at a fraction of the clearance apart
+            if (Points.Count % 2 == 0)
+                CellAt(point).Add(Points.Count);
+
+            Points.Add(point);
+            Distances.Add(distance);
+        }
+
+        /// <summary>Take points off the end until only the given number are left.</summary>
+        public void CutTo(int pointCount)
+        {
+            for (int i = Points.Count - 1; i >= pointCount; i--)
+            {
+                if (i % 2 != 0)
+                    continue;
+
+                List<int> cell = CellAt(Points[i]);
+                cell.RemoveAt(cell.Count - 1);
+            }
+
+            Points.RemoveRange(pointCount, Points.Count - pointCount);
+            Distances.RemoveRange(pointCount, Distances.Count - pointCount);
+        }
+
+        /// <summary>Whether a place is within the clearance of the track, up to a distance along it.</summary>
+        public bool IsNear(Vector2 place, float upToDistance)
+        {
+            float clearanceSqr = _clearance * _clearance;
+            int column = Column(place);
+            int row = Row(place);
+            int lastColumn = Mathf.Min(_columns - 1, column + 1);
+            int lastRow = Mathf.Min(_rows - 1, row + 1);
+
+            for (int y = Mathf.Max(0, row - 1); y <= lastRow; y++)
+            {
+                for (int x = Mathf.Max(0, column - 1); x <= lastColumn; x++)
+                {
+                    List<int> cell = _cells[y * _columns + x];
+
+                    for (int c = 0; c < cell.Count; c++)
+                    {
+                        int i = cell[c];
+
+                        if (Distances[i] > upToDistance)
+                            break;
+
+                        Vector2 point = Points[i];
+                        float offsetX = point.x - place.x;
+                        float offsetY = point.y - place.y;
+
+                        if (offsetX * offsetX + offsetY * offsetY < clearanceSqr)
+                            return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private List<int> CellAt(Vector2 place) => _cells[Row(place) * _columns + Column(place)];
+
+        private int Column(Vector2 place) =>
+            Mathf.Clamp((int)((place.x + _halfArea.x) / _clearance), 0, _columns - 1);
+
+        private int Row(Vector2 place) =>
+            Mathf.Clamp((int)((place.y + _halfArea.y) / _clearance), 0, _rows - 1);
     }
 
     /// <summary>A corner then a straight, as points following on from the end of a course.</summary>
@@ -206,7 +296,7 @@ public static class TrackPathGenerator
         float endStraight = Mathf.Max(settings.EndStraight, settings.Spacing);
 
         // Start near one side of the area, running along it, so the track has the rest of the area to wind about
-        Course course = new Course();
+        Course course = new Course(settings.Area, settings.MinClearance);
         float margin = Mathf.Min(1.5f, Mathf.Min(halfArea.x, halfArea.y) / 2f);
         Vector2 inner = halfArea - Vector2.one * margin;
         bool alongX = random.NextDouble() < 0.5;
@@ -217,8 +307,7 @@ public static class TrackPathGenerator
             ? new Vector2(Range(-inner.x, inner.x) * 0.5f - direction * inner.x * 0.5f, side * inner.y)
             : new Vector2(side * inner.x, Range(-inner.y, inner.y) * 0.5f - direction * inner.y * 0.5f);
 
-        course.Points.Add(start);
-        course.Distances.Add(0f);
+        course.Add(start, 0f);
         course.Heading = alongX ? new Vector2(direction, 0f) : new Vector2(0f, direction);
 
         float firstStraight = Range(endStraight, Mathf.Max(endStraight, settings.StraightLengths.y));
@@ -300,12 +389,22 @@ public static class TrackPathGenerator
             if (course.Length + Mathf.Abs(turn) * radius + straight >= targetLength)
                 straight = Mathf.Max(straight, endStraight);
 
+            // Most that don't fit can be told by where the corner and the straight end, without laying them out
+            float cornerLength = Mathf.Abs(turn) * radius;
+            Vector2 cornerCentre = CornerCentre(course, turn, radius);
+            Vector2 cornerEnd = cornerCentre + Rotate(course.End - cornerCentre, turn);
+            Vector2 straightEnd = cornerEnd + Rotate(course.Heading, turn) * straight;
+
+            if (Clashes(course, straightEnd, cornerLength + straight, settings) ||
+                Clashes(course, cornerEnd, cornerLength, settings))
+                continue;
+
             Piece piece = MakePiece(course, turn, radius, straight, settings.Spacing);
 
             if (Clash(course, piece.Points, piece.Distances, settings) < piece.Points.Count)
                 continue;
 
-            float ranking = Mathf.Min(Openness(course, piece, settings), EnoughRoom) + Range(0f, RankingJitter);
+            float ranking = Openness(course, piece, settings) + Range(0f, RankingJitter);
 
             if (Mathf.Abs(lean + turn) < Mathf.Abs(lean))
                 ranking += EvenTurningBonus;
@@ -324,10 +423,7 @@ public static class TrackPathGenerator
     /// <summary>Take up the pieces laid since the step, back to how the course was then.</summary>
     private static void TakeUpTo(Course course, Step step)
     {
-        int removed = course.Points.Count - step.PointCount;
-
-        course.Points.RemoveRange(step.PointCount, removed);
-        course.Distances.RemoveRange(step.PointCount, removed);
+        course.CutTo(step.PointCount);
         course.Heading = step.Heading;
         course.LeftTurning = step.LeftTurning;
         course.RightTurning = step.RightTurning;
@@ -343,9 +439,7 @@ public static class TrackPathGenerator
 
         if (Mathf.Abs(turn) > 0f && radius > 0f)
         {
-            // Round a centre to the inside of the corner
-            Vector2 inside = turn > 0f ? new Vector2(-heading.y, heading.x) : new Vector2(heading.y, -heading.x);
-            Vector2 centre = position + inside * radius;
+            Vector2 centre = CornerCentre(course, turn, radius);
             Vector2 fromCentre = position - centre;
 
             int steps = Mathf.Max(1, Mathf.CeilToInt(Mathf.Abs(turn) * radius / spacing));
@@ -374,14 +468,21 @@ public static class TrackPathGenerator
         return piece;
     }
 
+    /// <summary>The middle of the circle a corner from the end of the course follows, to the inside of it.</summary>
+    private static Vector2 CornerCentre(Course course, float turn, float radius)
+    {
+        Vector2 heading = course.Heading;
+        Vector2 inside = turn > 0f ? new Vector2(-heading.y, heading.x) : new Vector2(heading.y, -heading.x);
+
+        return course.End + inside * radius;
+    }
+
     private static void Append(Course course, Piece piece)
     {
         float length = course.Length;
 
-        course.Points.AddRange(piece.Points);
-
-        foreach (float distance in piece.Distances)
-            course.Distances.Add(length + distance);
+        for (int i = 0; i < piece.Points.Count; i++)
+            course.Add(piece.Points[i], length + piece.Distances[i]);
 
         course.Heading = piece.Heading;
 
@@ -392,53 +493,55 @@ public static class TrackPathGenerator
     }
 
     /// <summary>
-    /// The first of some points following on from the end of the course that's outside the area or too close to
-    /// an earlier stretch of the course, or the number of points if none are. Points of the course less than a
-    /// quarter turn of the clearance back along the track count as the same stretch.
+    /// The first of some points following on from the end of the course that clashes, or the number of points if none
+    /// do.
     /// </summary>
     /// <param name="distances">Distance along the track from the end of the course to each point.</param>
     private static int Clash(Course course, List<Vector2> points, List<float> distances, Settings settings)
     {
-        Vector2 halfArea = settings.Area / 2f;
-        float clearanceSqr = settings.MinClearance * settings.MinClearance;
-        float sameStretch = settings.MinClearance * Mathf.PI / 2f;
-
         for (int p = 0; p < points.Count; p++)
         {
-            Vector2 point = points[p];
-
-            if (Mathf.Abs(point.x) > halfArea.x || Mathf.Abs(point.y) > halfArea.y)
+            if (Clashes(course, points[p], distances[p], settings))
                 return p;
-
-            // Every other point of the course is close enough, at a fraction of the clearance apart
-            for (int i = 0; i < course.Points.Count; i += 2)
-            {
-                if (course.Length - course.Distances[i] + distances[p] < sameStretch)
-                    break;
-
-                if ((course.Points[i] - point).sqrMagnitude < clearanceSqr)
-                    return p;
-            }
         }
 
         return points.Count;
     }
 
-    /// <summary>How far the track could run straight on after the piece before it ran out of room.</summary>
+    /// <summary>
+    /// Whether a point following on from the end of the course is outside the area or too close to an earlier stretch
+    /// of the course. Points of the course less than a quarter turn of the clearance back along the track count as the
+    /// same stretch.
+    /// </summary>
+    /// <param name="distance">Distance along the track from the end of the course to the point.</param>
+    private static bool Clashes(Course course, Vector2 point, float distance, Settings settings)
+    {
+        if (Mathf.Abs(point.x) > settings.Area.x / 2f || Mathf.Abs(point.y) > settings.Area.y / 2f)
+            return true;
+
+        float sameStretch = settings.MinClearance * Mathf.PI / 2f;
+
+        return course.IsNear(point, course.Length + distance - sameStretch);
+    }
+
+    /// <summary>How far the track could run straight on after the piece, up to as far as it looks ahead.</summary>
     private static float Openness(Course course, Piece piece, Settings settings)
     {
-        List<Vector2> ahead = new List<Vector2>();
-        List<float> distances = new List<float>();
         Vector2 end = piece.Points[^1];
         float pieceLength = piece.Distances[^1];
+        float open = 0f;
 
-        for (float distance = LookAheadStep; distance <= LookAhead; distance += LookAheadStep)
+        while (open < LookAhead)
         {
-            ahead.Add(end + piece.Heading * distance);
-            distances.Add(pieceLength + distance);
+            float next = open + LookAheadStep;
+
+            if (Clashes(course, end + piece.Heading * next, pieceLength + next, settings))
+                break;
+
+            open = next;
         }
 
-        return Clash(course, ahead, distances, settings) * LookAheadStep;
+        return open;
     }
 
     private static Vector2 Rotate(Vector2 vector, float radians)

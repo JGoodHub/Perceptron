@@ -41,6 +41,10 @@ public abstract class AgentTrainer<TAgentTrainer, TAgentBody> : SceneSingleton<T
     [SerializeField, FormerlySerializedAs("YieldEveryAgent")]
     private bool _yieldEveryAgent;
 
+    // Longest to simulate without drawing a frame, in seconds, so the camera and the inspector keep responding however
+    // long the agents go between yields
+    private const float MaxTimeBetweenFrames = 0.05f;
+
     protected AgentsPool<TAgentBody> AgentsPool;
 
     private int _stagnantGenerationCountdown;
@@ -223,6 +227,7 @@ public abstract class AgentTrainer<TAgentTrainer, TAgentBody> : SceneSingleton<T
 
         List<AgentEntity<TAgentBody>> agentEntities = AgentsPool.AgentEntities;
         HashSet<AgentEntity<TAgentBody>> completedAgents = new HashSet<AgentEntity<TAgentBody>>();
+        float lastFrameTime = Time.realtimeSinceStartup;
 
         while (completedAgents.Count < agentEntities.Count)
         {
@@ -251,8 +256,13 @@ public abstract class AgentTrainer<TAgentTrainer, TAgentBody> : SceneSingleton<T
 
             SimulatePhysics(Time.fixedDeltaTime);
 
-            if (_yieldEveryFrame || (_yieldEveryAgent && agentCompletedThisFrame))
+            bool isFrameDue = Time.realtimeSinceStartup - lastFrameTime > MaxTimeBetweenFrames;
+
+            if (_yieldEveryFrame || (_yieldEveryAgent && agentCompletedThisFrame) || isFrameDue)
+            {
                 await UniTask.DelayFrame(1, PlayerLoopTiming.FixedUpdate, destroyCancellationToken);
+                lastFrameTime = Time.realtimeSinceStartup;
+            }
         }
     }
 

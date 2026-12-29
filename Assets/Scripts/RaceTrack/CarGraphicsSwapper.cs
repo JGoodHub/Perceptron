@@ -1,6 +1,5 @@
 using System;
 using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 using Random = UnityEngine.Random;
 
@@ -38,8 +37,6 @@ public class CarGraphicsSwapper : MonoBehaviour
 
     [SerializeField] private ColourSettings[] _colourSettings;
 
-    private List<Vector3> _positionHistory = new List<Vector3>();
-
     public void SetDepth(int depth)
     {
         _root.localPosition = new Vector3(0, 0, -depth);
@@ -57,21 +54,17 @@ public class CarGraphicsSwapper : MonoBehaviour
 
     public void ResetPositionHistory()
     {
-        _positionHistory = new List<Vector3>
-        {
-            transform.position
-        };
-
-        _lineRenderer.positionCount = 1;
-        _lineRenderer.SetPositions(_positionHistory.ToArray());
+        _lineRenderer.positionCount = 0;
+        LogPosition();
     }
 
     public void LogPosition()
     {
-        _positionHistory.Add(transform.position);
+        // Only the new point, as setting them all again every step gets slow on a long track
+        int index = _lineRenderer.positionCount;
 
-        _lineRenderer.positionCount = _positionHistory.Count;
-        _lineRenderer.SetPositions(_positionHistory.ToArray());
+        _lineRenderer.positionCount = index + 1;
+        _lineRenderer.SetPosition(index, transform.position);
     }
 
     public void UpdateGraphics(float throttleInput, float brakingInput, bool isDead, bool isBest)

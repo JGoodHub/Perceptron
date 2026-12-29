@@ -64,6 +64,9 @@ public class TrackCircuit : MonoBehaviour, ITrainingEnvironment
     /// <summary>World length of the track's centre line, from the start to the finish line.</summary>
     public float Length => _pathDistances is { Length: > 0 } ? _pathDistances[^1] : 0f;
 
+    /// <summary>The area the road covers in the world, kerbs included.</summary>
+    public Bounds Bounds { get; private set; }
+
     /// <summary>Changes every time a new track is made, so a best lap time can be tied to the track it was set on.</summary>
     public int Version { get; private set; }
 
@@ -178,6 +181,13 @@ public class TrackCircuit : MonoBehaviour, ITrainingEnvironment
         _centreLine = new Vector2[_localLine.Length];
         for (int i = 0; i < _localLine.Length; i++)
             _centreLine[i] = transform.TransformPoint(_localLine[i]);
+
+        Bounds bounds = new Bounds(_centreLine[0], Vector3.zero);
+        foreach (Vector2 point in _centreLine)
+            bounds.Encapsulate(point);
+
+        bounds.Expand(_width);
+        Bounds = bounds;
 
         BuildPath(out Vector2 startPoint, out Vector2 startDirection, out Vector2 finishPoint, out Vector2 finishDirection);
 

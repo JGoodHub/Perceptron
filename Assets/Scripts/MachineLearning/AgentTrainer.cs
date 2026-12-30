@@ -6,6 +6,7 @@ using Cysharp.Threading.Tasks;
 using GoodHub.Core.Runtime;
 using GoodHub.Core.Runtime.Observables;
 using NeuralNet;
+using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.Serialization;
 
@@ -44,6 +45,10 @@ public abstract class AgentTrainer<TAgentTrainer, TAgentBody> : SceneSingleton<T
     // Longest to simulate without drawing a frame, in seconds, so the camera and the inspector keep responding however
     // long the agents go between yields
     private const float MaxTimeBetweenFrames = 0.05f;
+
+    private static readonly ProfilerMarker TickMarker = new ProfilerMarker("AgentTrainer.Tick");
+    private static readonly ProfilerMarker MoveMarker = new ProfilerMarker("Agent.Move");
+    private static readonly ProfilerMarker PhysicsMarker = new ProfilerMarker("AgentTrainer.SimulatePhysics");
 
     protected AgentsPool<TAgentBody> AgentsPool;
 
@@ -254,6 +259,8 @@ public abstract class AgentTrainer<TAgentTrainer, TAgentBody> : SceneSingleton<T
         {
             bool agentCompletedThisFrame = false;
 
+            TickMarker.Begin();
+
             // Update the perceptrons of all active agents
             foreach (AgentEntity<TAgentBody> agentEntity in agentEntities)
             {
@@ -272,10 +279,16 @@ public abstract class AgentTrainer<TAgentTrainer, TAgentBody> : SceneSingleton<T
 
                 agentEntity.UpdateBrain();
 
+                MoveMarker.Begin();
                 agentEntity.AgentBody.UpdateWithTime(Time.fixedDeltaTime);
+                MoveMarker.End();
             }
 
+            PhysicsMarker.Begin();
             SimulatePhysics(Time.fixedDeltaTime);
+            PhysicsMarker.End();
+
+            TickMarker.End();
 
             bool isFrameDue = Time.realtimeSinceStartup - lastFrameTime > MaxTimeBetweenFrames;
 

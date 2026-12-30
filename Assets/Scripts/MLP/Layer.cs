@@ -25,6 +25,9 @@ namespace NeuralNet
     {
         private readonly Neuron[] _neurons;
 
+        // Reused by every call, so a forward pass allocates nothing
+        private readonly float[] _activations;
+
         public Neuron[] Neurons => _neurons;
 
         public Layer(Random random, LayerParams layerParams,
@@ -47,35 +50,35 @@ namespace NeuralNet
                 Neuron neuron = new Neuron(weights, 0f, layerParams.ActivationFunctionType);
                 _neurons[i] = neuron;
             }
+
+            _activations = new float[_neurons.Length];
         }
 
         /// <summary>
         /// Get the current activations of all Neurons in this layer.
         /// </summary>
-        /// <returns>An array of activations of all Neurons in this layer</returns>
+        /// <returns>The layer's own array of activations of all Neurons in this layer: don't keep it, the next call
+        /// overwrites it</returns>
         public float[] GetActivations()
         {
-            float[] activations = new float[_neurons.Length];
-
             for (int i = 0; i < _neurons.Length; i++)
-                activations[i] = _neurons[i].Activation;
+                _activations[i] = _neurons[i].Activation;
 
-            return activations;
+            return _activations;
         }
 
         /// <summary>
         /// Compute the activations for the Neurons in this layer of the MLP.
         /// </summary>
         /// <param name="precedingLayerActivations">Activations outputted by the preceding layer of the network</param>
-        /// <returns>An array of activations of all Neurons in this layer</returns>
+        /// <returns>The layer's own array of activations of all Neurons in this layer: don't keep it, the next call
+        /// overwrites it</returns>
         public float[] ComputeActivations(float[] precedingLayerActivations)
         {
-            float[] activations = new float[_neurons.Length];
-
             for (int i = 0; i < _neurons.Length; i++)
-                activations[i] = _neurons[i].ComputeActivation(precedingLayerActivations);
+                _activations[i] = _neurons[i].ComputeActivation(precedingLayerActivations);
 
-            return activations;
+            return _activations;
         }
     }
 }

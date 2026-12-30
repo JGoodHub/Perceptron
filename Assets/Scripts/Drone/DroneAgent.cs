@@ -116,6 +116,9 @@ public class DroneAgent : MonoBehaviour, IAgentBody
 
     private DroneTrainingEnvironment _environment;
 
+    // Reused every step so sensing allocates nothing
+    private readonly float[] _inputActivations = new float[InputCount];
+
     private DroneState _state;
     private float _timeAlive;
     private float _timeLimit = float.PositiveInfinity;
@@ -286,9 +289,13 @@ public class DroneAgent : MonoBehaviour, IAgentBody
     /// 0: spin, 1-2: velocity x/y, 3-4: which way is world up (x/y), 5-8: each thruster's angle and thrust,
     /// 9-10: direction to the next point (x/y), 11: distance to it, 12-13: direction of the leg after it (x/y).
     /// </summary>
+    /// <returns>The drone's own inputs array: the next call overwrites it.</returns>
     public float[] GetInputActivations()
     {
-        float[] inputs = new float[InputCount];
+        float[] inputs = _inputActivations;
+
+        // Some inputs are only set while there's a point or a leg after it to aim at
+        Array.Clear(inputs, 0, inputs.Length);
 
         Vector2 localVelocity = transform.InverseTransformDirection(_rigidbody.linearVelocity);
         Vector2 localUp = transform.InverseTransformDirection(Vector3.up);

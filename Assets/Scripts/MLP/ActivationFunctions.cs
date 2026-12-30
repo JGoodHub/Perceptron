@@ -61,17 +61,21 @@ namespace NeuralNet
             return (float) Math.Tanh(input);
         }
 
-        public static Func<float, float> ForType(ActivationFunctionType activationFunctionType)
+        /// <summary>
+        /// Applies the given activation function to the input. A switch rather than a delegate, as it runs for every
+        /// neuron of every agent each step.
+        /// </summary>
+        public static float Apply(ActivationFunctionType activationFunctionType, float input)
         {
-            return activationFunctionType switch
+            switch (activationFunctionType)
             {
-                ActivationFunctionType.Linear => Linear,
-                ActivationFunctionType.Sigmoid => Sigmoid,
-                ActivationFunctionType.ReLU => ReLU,
-                ActivationFunctionType.LeakyReLU => LeakyReLU,
-                ActivationFunctionType.Tanh => Tanh,
-                _ => throw new ArgumentException("Unsupported activation function type.")
-            };
+                case ActivationFunctionType.Linear: return Linear(input);
+                case ActivationFunctionType.Sigmoid: return Sigmoid(input);
+                case ActivationFunctionType.ReLU: return ReLU(input);
+                case ActivationFunctionType.LeakyReLU: return LeakyReLU(input);
+                case ActivationFunctionType.Tanh: return Tanh(input);
+                default: throw new ArgumentException("Unsupported activation function type.");
+            }
         }
     }
 }

@@ -36,6 +36,21 @@ public class CarGraphicsSwapper : MonoBehaviour
     [SerializeField] private GameObject _currentBest;
 
     [SerializeField] private ColourSettings[] _colourSettings;
+    [Space]
+    [Tooltip("Shortest distance the car moves before its trail gets a new point. Logging a point every physics step " +
+             "gives hundreds of points a second per car, which is slow to add and to draw")]
+    [SerializeField] private float _trailPointSpacing = 0.1f;
+
+    private Vector3 _lastTrailPoint;
+
+    // What UpdateGraphics last showed, so it only touches the lights when one changes
+    private bool _hasShownState;
+    private bool _showingLightAcceleration;
+    private bool _showingMediumAcceleration;
+    private bool _showingHeavyAcceleration;
+    private bool _showingBrakeLights;
+    private bool _showingDeadIcon;
+    private bool _showingCurrentBest;
 
     public void SetDepth(int depth)
     {
@@ -55,28 +70,59 @@ public class CarGraphicsSwapper : MonoBehaviour
     public void ResetPositionHistory()
     {
         _lineRenderer.positionCount = 0;
-        LogPosition();
+        LogPosition(transform.position, true);
     }
 
-    public void LogPosition()
+    /// <summary>Add the car's position to its trail once it's far enough from the last point.</summary>
+    /// <param name="position">The car's position, its transform's.</param>
+    /// <param name="force">Add it however close it is, such as where the car stopped.</param>
+    public void LogPosition(Vector3 position, bool force = false)
     {
-        // Only the new point, as setting them all again every step gets slow on a long track
         int index = _lineRenderer.positionCount;
 
+        if (force == false && index > 0 && (position - _lastTrailPoint).sqrMagnitude < _trailPointSpacing * _trailPointSpacing)
+            return;
+
+        // Only the new point, as setting them all again every step gets slow on a long track
         _lineRenderer.positionCount = index + 1;
-        _lineRenderer.SetPosition(index, transform.position);
+        _lineRenderer.SetPosition(index, position);
+        _lastTrailPoint = position;
     }
 
     public void UpdateGraphics(float throttleInput, float brakingInput, bool isDead, bool isBest)
     {
-        _lightAccelerationLight.SetActive(throttleInput >= 0f && throttleInput <= 0.35f);
-        _mediumAccelerationLight.SetActive(throttleInput > 0.35f && throttleInput < 0.8f);
-        _heavyAccelerationLight.SetActive(throttleInput >= 0.8f);
+        bool lightAcceleration = throttleInput >= 0f && throttleInput <= 0.35f;
+        bool mediumAcceleration = throttleInput > 0.35f && throttleInput < 0.8f;
+        bool heavyAcceleration = throttleInput >= 0.8f;
+        bool brakeLights = brakingInput >= 0.1f;
+        bool deadIcon = isDead && isBest == false;
 
-        _brakeLights.SetActive(brakingInput >= 0.1f);
+        // Called every physics step for every car, and the lights rarely change between steps
+        if (_hasShownState &&
+            lightAcceleration == _showingLightAcceleration &&
+            mediumAcceleration == _showingMediumAcceleration &&
+            heavyAcceleration == _showingHeavyAcceleration &&
+            brakeLights == _showingBrakeLights &&
+            deadIcon == _showingDeadIcon &&
+            isBest == _showingCurrentBest)
+            return;
 
-        _deadIcon.SetActive(isDead && isBest == false);
+        _lightAccelerationLight.SetActive(lightAcceleration);
+        _mediumAccelerationLight.SetActive(mediumAcceleration);
+        _heavyAccelerationLight.SetActive(heavyAcceleration);
+
+        _brakeLights.SetActive(brakeLights);
+
+        _deadIcon.SetActive(deadIcon);
         _currentBest.SetActive(isBest);
+
+        _hasShownState = true;
+        _showingLightAcceleration = lightAcceleration;
+        _showingMediumAcceleration = mediumAcceleration;
+        _showingHeavyAcceleration = heavyAcceleration;
+        _showingBrakeLights = brakeLights;
+        _showingDeadIcon = deadIcon;
+        _showingCurrentBest = isBest;
     }
 
     public void SetVisible(bool isVisible)

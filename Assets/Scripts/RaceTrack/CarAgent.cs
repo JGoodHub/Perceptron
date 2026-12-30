@@ -59,6 +59,9 @@ public class CarAgent : MonoBehaviour, IAgentBody
 
     private bool _isBestAgent;
 
+    // Speed, turning and one distance per view ray, reused every step so sensing allocates nothing
+    private float[] _inputActivations;
+
     public AgentState State => _state;
 
     public bool IsActive => _state == AgentState.Alive;
@@ -112,27 +115,27 @@ public class CarAgent : MonoBehaviour, IAgentBody
         _brakingInput = braking;
     }
 
-    public float[] GetViewRayDistances()
+    /// <summary>Each view ray's distance to a wall, 0 to 1 of its length, written into the array from the index given.</summary>
+    private void WriteViewRayDistances(float[] distances, int startIndex)
     {
-        float[] distances = new float[_viewRays.Count];
+        Vector2 origin = transform.position;
+        Vector3 up = transform.up;
 
         for (int i = 0; i < _viewRays.Count; i++)
         {
-            Vector3 viewRayDirection = Quaternion.Euler(0, 0, -_viewRays[i].Angle) * transform.up;
+            Vector3 viewRayDirection = Quaternion.Euler(0, 0, -_viewRays[i].Angle) * up;
 
             float contactDistanceNormalised = 1f;
 
             const int layerMask = 256; // Environment
 
-            RaycastHit2D raycastHit = Physics2D.Raycast(transform.position, viewRayDirection, _viewRays[i].MaxDistance, layerMask);
+            RaycastHit2D raycastHit = Physics2D.Raycast(origin, viewRayDirection, _viewRays[i].MaxDistance, layerMask);
 
             if (raycastHit.collider != null)
                 contactDistanceNormalised = raycastHit.distance / _viewRays[i].MaxDistance;
 
-            distances[i] = contactDistanceNormalised;
+            distances[startIndex + i] = contactDistanceNormalised;
         }
-
-        return distances;
     }
 
     public void UpdateWithTime(float deltaTime)
@@ -149,12 +152,15 @@ public class CarAgent : MonoBehaviour, IAgentBody
         _currentTurning = _speedSteeringCurve.Evaluate(_currentSpeed) * _steeringInput;
         transform.Rotate(Vector3.forward, _currentTurning * -1f * deltaTime);
 
-        Vector3 translationVector = transform.up * (_currentSpeed * deltaTime);
+        Vector3 up = transform.up;
+        Vector3 translationVector = up * (_currentSpeed * deltaTime);
         transform.position += translationVector;
+
+        Vector3 position = transform.position;
 
         _timeAlive += deltaTime;
 
-        float progress = _track.GetNormalisedDistanceAlongTrack(transform.position, ref _trackSegment);
+        float progress = _track.GetNormalisedDistanceAlongTrack(position, ref _trackSegment);
 
         if (progress > _trackProgress)
         {
@@ -184,18 +190,20 @@ public class CarAgent : MonoBehaviour, IAgentBody
                 _state = AgentState.Timeout;
             }
 
-            if (_track.IsAlignedToTrack(transform, _trackSegment) == false)
+            if (_track.IsAlignedToTrack(position, up, _trackSegment) == false)
             {
                 _state = AgentState.Misaligned;
             }
         }
 
-        _graphics.LogPosition();
+        _graphics.LogPosition(position);
         _graphics.UpdateGraphics(_throttleInput, _brakingInput, _state != AgentState.Alive, _isBestAgent);
     }
 
     public void HandleAgentCompleted()
     {
+        // End the trail where the car stopped, however close that is to the last point
+        _graphics.LogPosition(transform.position, true);
         _graphics.UpdateGraphics(_throttleInput, _brakingInput, _state != AgentState.Alive, _isBestAgent);
     }
 
@@ -245,16 +253,17 @@ public class CarAgent : MonoBehaviour, IAgentBody
         _isBestAgent = isBestAgent;
     }
 
+    /// <returns>The car's own inputs array: the next call overwrites it.</returns>
     public float[] GetInputActivations()
     {
-        float[] inputActivations = new float[9];
+        _inputActivations ??= new float[2 + _viewRays.Count];
 
-        inputActivations[0] = _currentSpeed / _maxSpeed;
-        inputActivations[1] = _currentTurning / 120;
+        _inputActivations[0] = _currentSpeed / _maxSpeed;
+        _inputActivations[1] = _currentTurning / 120;
 
-        GetViewRayDistances().CopyTo(inputActivations, 2);
+        WriteViewRayDistances(_inputActivations, 2);
 
-        return inputActivations;
+        return _inputActivations;
     }
 
     public void ActionOutputs(float[] outputs)

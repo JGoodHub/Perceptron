@@ -45,27 +45,36 @@ namespace NeuralNet
             }
         }
 
+        /// <summary>
+        /// Run the network on the inputs, one per neuron of the first layer.
+        /// </summary>
+        /// <returns>The output layer's activations. The array belongs to the network and the next call overwrites it,
+        /// so read it straight away, or copy it with <see cref="GetOutputActivations"/>.</returns>
         public float[] Process(float[] firstLayerActivations)
         {
             SetFirstLayerActivations(firstLayerActivations);
-            ProcessLayers();
-            return GetOutputActivations();
+            return ProcessLayers();
         }
 
         private void SetFirstLayerActivations(float[] activations)
         {
+            Neuron[] inputNeurons = _layers[0].Neurons;
+
             for (int a = 0; a < activations.Length; a++)
-                _layers[0].Neurons[a].Activation = activations[a];
+                inputNeurons[a].Activation = activations[a];
         }
 
-        private void ProcessLayers()
+        private float[] ProcessLayers()
         {
             float[] inputActivations = _layers[0].GetActivations();
 
             for (int i = 1; i < _layers.Length; i++)
                 inputActivations = _layers[i].ComputeActivations(inputActivations);
+
+            return inputActivations;
         }
 
+        /// <summary>A copy of the output layer's activations from the last <see cref="Process"/>.</summary>
         public float[] GetOutputActivations()
         {
             Layer lastLayer = _layers[^1];

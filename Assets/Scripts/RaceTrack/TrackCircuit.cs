@@ -95,7 +95,13 @@ public class TrackCircuit : MonoBehaviour, ITrainingEnvironment
     /// </summary>
     /// <param name="segmentIndex">The segment of the track the car is on, as tracked by
     /// <see cref="GetNormalisedDistanceAlongTrack"/>.</param>
-    public bool IsAlignedToTrack(Transform target, int segmentIndex)
+    public bool IsAlignedToTrack(Transform target, int segmentIndex) =>
+        IsAlignedToTrack(target.position, target.up, segmentIndex);
+
+    /// <inheritdoc cref="IsAlignedToTrack(Transform, int)"/>
+    /// <param name="position">Where the target is.</param>
+    /// <param name="up">The way the target faces, its transform's up.</param>
+    public bool IsAlignedToTrack(Vector2 position, Vector2 up, int segmentIndex)
     {
         if (_pathPoints.Length < 2)
             return false;
@@ -104,7 +110,6 @@ public class TrackCircuit : MonoBehaviour, ITrainingEnvironment
 
         Vector2 segmentStart = _pathPoints[segmentIndex];
         Vector2 segment = _pathPoints[segmentIndex + 1] - segmentStart;
-        Vector2 position = target.position;
 
         float t = segment.sqrMagnitude > 0f
             ? Mathf.Clamp01(Vector2.Dot(position - segmentStart, segment) / segment.sqrMagnitude)
@@ -113,7 +118,7 @@ public class TrackCircuit : MonoBehaviour, ITrainingEnvironment
         if (Vector2.Distance(segmentStart + segment * t, position) > _width / 2f)
             return false;
 
-        return Vector2.Dot(segment.normalized, target.up) > AlignedDotThreshold;
+        return Vector2.Dot(segment.normalized, up) > AlignedDotThreshold;
     }
 
     /// <summary>

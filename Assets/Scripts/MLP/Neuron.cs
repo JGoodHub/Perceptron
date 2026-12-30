@@ -9,7 +9,7 @@ namespace NeuralNet
         private float _bias;
         private float _activation;
 
-        private Func<float, float> _activationFunction;
+        private ActivationFunctionType _activationFunctionType;
 
         public float[] Weights
         {
@@ -49,7 +49,7 @@ namespace NeuralNet
             _weights = (float[]) initialWeights.Clone();
             _bias = initialBias;
 
-            _activationFunction = ActivationFunctions.ForType(activationFunctionType);
+            _activationFunctionType = activationFunctionType;
         }
 
         /// <summary>
@@ -66,13 +66,14 @@ namespace NeuralNet
                                     $"and {nameof(_weights)}({_weights.Length}).");
             }
 
-            _activation = 0;
+            float[] weights = _weights;
+            float activation = 0;
 
-            for (int i = 0; i < _weights.Length; i++)
-                _activation += inputActivations[i] * _weights[i];
+            for (int i = 0; i < weights.Length; i++)
+                activation += inputActivations[i] * weights[i];
 
-            _activation += _bias;
-            _activation = _activationFunction(_activation);
+            activation += _bias;
+            _activation = ActivationFunctions.Apply(_activationFunctionType, activation);
 
             return _activation;
         }

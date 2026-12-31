@@ -62,6 +62,9 @@ public class CarAgent : MonoBehaviour, IAgentBody
     // Speed, turning and one distance per view ray, reused every step so sensing allocates nothing
     private float[] _inputActivations;
 
+    // Taken out of the physics world while the car is stopped, see HandleAgentCompleted
+    private Rigidbody2D _rigidbody;
+
     public AgentState State => _state;
 
     public bool IsActive => _state == AgentState.Alive;
@@ -70,6 +73,11 @@ public class CarAgent : MonoBehaviour, IAgentBody
     public float TimeAlive => _timeAlive;
 
     public CarGraphicsSwapper Graphics => _graphics;
+
+    private void Awake()
+    {
+        TryGetComponent(out _rigidbody);
+    }
 
     public void InitialiseGraphics(int seed, int depth)
     {
@@ -98,6 +106,9 @@ public class CarAgent : MonoBehaviour, IAgentBody
         _steeringInput = 0;
 
         _toSlowCountdown = 2f;
+
+        if (_rigidbody != null)
+            _rigidbody.simulated = true;
 
         _graphics.ResetPositionHistory();
     }
@@ -200,8 +211,15 @@ public class CarAgent : MonoBehaviour, IAgentBody
         _graphics.UpdateGraphics(_throttleInput, _brakingInput, _state != AgentState.Alive, _isBestAgent);
     }
 
+    /// <summary>Called by the trainer once, the step after the car stops.</summary>
     public void HandleAgentCompleted()
     {
+        // A stopped car needs no physics, and its collider makes every other car's view rays slower: rays test each
+        // collider near them before skipping ones on other layers. Called from the training loop rather than the
+        // trigger that stopped it, so not during a physics step. ResetBody puts it back.
+        if (_rigidbody != null)
+            _rigidbody.simulated = false;
+
         // End the trail where the car stopped, however close that is to the last point
         _graphics.LogPosition(transform.position, true);
         _graphics.UpdateGraphics(_throttleInput, _brakingInput, _state != AgentState.Alive, _isBestAgent);

@@ -22,6 +22,8 @@ public class CarAgent : MonoBehaviour, IAgentBody
     }
 
     [SerializeField] private List<ViewRay> _viewRays;
+    [Tooltip("How many times a second of driving the car casts its view rays. Between casts it keeps the distances it last saw; its speed and turning are still read every step. 0 casts them every step")]
+    [SerializeField] private float _viewRayChecksPerSecond = 15f;
     [Space]
     [SerializeField] private float _acceleration = 1;
     [SerializeField] private float _deceleration = 2;
@@ -61,6 +63,9 @@ public class CarAgent : MonoBehaviour, IAgentBody
 
     // Speed, turning and one distance per view ray, reused every step so sensing allocates nothing
     private float[] _inputActivations;
+
+    // Seconds of driving until the view rays are cast again. 0 after ResetBody, so a car looks on its first step
+    private float _timeToViewRayCheck;
 
     // Taken out of the physics world while the car is stopped, see HandleAgentCompleted
     private Rigidbody2D _rigidbody;
@@ -106,6 +111,8 @@ public class CarAgent : MonoBehaviour, IAgentBody
         _steeringInput = 0;
 
         _toSlowCountdown = 2f;
+
+        _timeToViewRayCheck = 0f;
 
         if (_rigidbody != null)
             _rigidbody.simulated = true;
@@ -170,6 +177,7 @@ public class CarAgent : MonoBehaviour, IAgentBody
         Vector3 position = transform.position;
 
         _timeAlive += deltaTime;
+        _timeToViewRayCheck -= deltaTime;
 
         float progress = _track.GetNormalisedDistanceAlongTrack(position, ref _trackSegment);
 
@@ -271,7 +279,8 @@ public class CarAgent : MonoBehaviour, IAgentBody
         _isBestAgent = isBestAgent;
     }
 
-    /// <returns>The car's own inputs array: the next call overwrites it.</returns>
+    /// <returns>The car's own inputs array: the next call overwrites it. The view ray distances in it are only
+    /// updated <see cref="_viewRayChecksPerSecond"/> times a second.</returns>
     public float[] GetInputActivations()
     {
         _inputActivations ??= new float[2 + _viewRays.Count];
@@ -279,7 +288,13 @@ public class CarAgent : MonoBehaviour, IAgentBody
         _inputActivations[0] = _currentSpeed / _maxSpeed;
         _inputActivations[1] = _currentTurning / 120;
 
-        WriteViewRayDistances(_inputActivations, 2);
+        if (_timeToViewRayCheck <= 0f)
+        {
+            WriteViewRayDistances(_inputActivations, 2);
+
+            // Carry over how far past the due time this check was, so checks average out at the rate asked for
+            _timeToViewRayCheck = _viewRayChecksPerSecond > 0f ? _timeToViewRayCheck + 1f / _viewRayChecksPerSecond : 0f;
+        }
 
         return _inputActivations;
     }
